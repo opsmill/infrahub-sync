@@ -204,8 +204,9 @@ sum is not a maximum, because the four cases of
 - request to create the scheduled runs of 200 schedules: 1.98 s;
 - Python start: 0.93 s for the imports of `serve.py` and `bootstrap.py` in the 3.0.0a8 image with one CPU.
 
-These add up to about 6 s for an upgrade with 200 schedules. The requests to an object store that answers, and the whole
-setup with the real image, were not measured. The gate before the merge measures the whole ([plan](plan.md)).
+These add up to about 6 s for an upgrade with 200 schedules. The gate before the merge measured the whole setup with the
+real image: 0.6 s for a first install, and 0.6 s for an upgrade with 10 schedules
+([results](measurements/acceptance.md#duration-of-the-setup)).
 
 ### The reason for each limit
 

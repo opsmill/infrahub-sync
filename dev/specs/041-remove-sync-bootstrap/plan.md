@@ -90,7 +90,9 @@ dev/specs/041-remove-sync-bootstrap/
 ├── contracts/
 │   ├── start-sequence.md       # Order, limits, failure families
 │   └── bootstrap-command.md
-└── quickstart.md               # Acceptance guide
+├── quickstart.md               # Acceptance guide
+└── measurements/
+    └── acceptance.md           # Results of the gate before the merge
 ```
 
 `tasks.md` is not part of this plan.
@@ -265,7 +267,7 @@ sets up its own deployment when it starts", and the amendments of ADR 26, ADR 28
 
 There is one gate, after part 3, with an image of the last commit.
 
-1. **Duration of the setup**, which is not known with the real image:
+1. **Duration of the setup** with the real image:
     - one first install: the root Compose file on empty volumes, with `docker compose up -d --wait`;
     - one upgrade: a deployment of the released image 3.0.0a8 with 10 sync configurations and one stored schedule for
       each, then this version.
@@ -278,7 +280,7 @@ There is one gate, after part 3, with an image of the last commit.
    ([quickstart.md](quickstart.md)).
 3. **The other checks**: the PostgreSQL tests, the image tests, format, lint, and the build of the documentation.
 
-The results are written to `dev/specs/041-remove-sync-bootstrap/measurements/`.
+The results are in [measurements/acceptance.md](measurements/acceptance.md).
 
 ## Pull request
 
@@ -370,8 +372,6 @@ writes at each restart.
 
 ## What is not known
 
-- The duration of the whole setup with the real image, and of the requests to an object store that answers. The other steps
-  were measured one by one, and the gate measures the whole.
 - The duration of the apply with more than 200 schedules, and of the schema step on a large product database
   ([research R5](research.md#r5-the-time-limits-of-the-start)).
 - Whether the probes of the Helm chart allow the 170 s of the Compose health check. The port checks it.
