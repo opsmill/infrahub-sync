@@ -3,7 +3,7 @@
 - Result: complete. All 40 tasks are done, and all six success criteria are met on one machine. One development task
   that FR-019 names, `dev.api`, does not start on the host. The cause is older than this branch and is not fixed.
 - Specification: `dev/specs/041-remove-sync-bootstrap`
-- Local branch: `041-remove-sync-bootstrap`. Nothing is pushed, and no pull request exists.
+- Branch: `041-remove-sync-bootstrap`
 - Base commit of this report and of the review: `59b9cabae`. The commits between `origin/feature/v3-develop`
   (`f075ff2bb`) and this one hold only the specification.
 - Head commit before this version of the report: `85e472dd9`
@@ -123,7 +123,8 @@ After the commit `6330bb4d4`, which changes two passages of the upgrade page, th
 
 Summary lines of the runs on the fixed code:
 
-- `invoke tests.tests-unit`, 2026-12-30, on `feb5fc3e1`: `17634 passed, 7 skipped, 6 xfailed, 168 warnings in 137.76s (0:02:17)`
+- `invoke tests.tests-unit`, 2026-12-30T14:34:32+01:00, on `e7c6abb13`:
+  `17635 passed, 7 skipped, 6 xfailed, 168 warnings in 134.29s (0:02:14)`
 - `invoke tests.tests-product-store-postgresql`, 2026-12-30, on `feb5fc3e1`:
   `676 passed, 1987 deselected, 1 warning in 335.04s (0:05:35)`
 - `tests/service`, 2026-12-30T14:01:38+01:00, on `85e472dd9`: `6470 passed, 3 skipped, 4 xfailed, 19 warnings in 110.00s`
@@ -472,7 +473,7 @@ review. The conductor read their diff, and the reviewer did not.
 | Minor | `infrahub_sync/service/bootstrap.py` | `product-store-unavailable` covers every database cause | Not changed: older than this branch |
 | Minor | `tests/product_store/test_setup_lock.py`, `tests/service/test_schedule_prefect.py` | Three gaps in the tests | Fixed in 4be1789f0, edb1a39ee and 85e472dd9 |
 | Minor | `tasks/dev.py` | `dev.api` does not start on the host | Not fixed: older than this branch |
-| Minor | `infrahub_sync/service/schedules.py`, `_after_match` | A deletion that is stored while another request on the same schedule waits can be recorded as synced when its own match fails, while Prefect still holds the schedule. By reading, the worker refuses such a start, and the next successful match removes the schedule | Not fixed: older than this branch, since [#437](https://github.com/opsmill/infrahub-sync/pull/437) |
+| Minor | `infrahub_sync/service/schedules.py`, `_after_match` | A deletion that is stored while another request on the same schedule waits can be recorded as synced when its own match fails, while Prefect still holds the schedule. By reading, the worker refuses such a start, and the next successful match removes the schedule | Not fixed: older than this branch, since [#437](https://github.com/opsmill/infrahub-sync/pull/437). Reported in [#507](https://github.com/opsmill/infrahub-sync/issues/507) |
 
 Measured by the reviewer with a Prefect address that does not answer, 1 s for each request and 1 retry:
 
@@ -494,8 +495,8 @@ Measured by the reviewer with a Prefect address that does not answer, 1 s for ea
 
 ## Decisions made without the user
 
-- The four choices of the specification were implemented as written. The user started the implementation after they were
-  listed, and did not confirm them one by one:
+- The four choices of the specification were implemented as written, before the user confirmed them. The user confirmed
+  all four on 2026-12-30, after the independent review:
     - a start on the record of a later version is refused;
     - `docker compose up -d` no longer repairs a deleted bucket, work pool or Prefect deployment;
     - the Sync API exits when a service does not answer, and Docker starts it again;
@@ -530,13 +531,13 @@ Measured by the reviewer with a Prefect address that does not answer, 1 s for ea
 
 ## Suggested next steps
 
-1. Read ADR 0077 and the four choices above.
-2. Open an issue for the deletion that can be recorded as synced too early (`_after_match`).
-3. Open the pull request into `feature/v3-develop`.
-4. Fix `dev.api` and `dev.worker` in a separate pull request: map `INFRAHUB_SYNC_RUNTIME_NETRC_FILE` to the file on the
+1. Review and merge the pull request into `feature/v3-develop`.
+2. Fix the deletion that can be recorded as synced too early (`_after_match`):
+   [#507](https://github.com/opsmill/infrahub-sync/issues/507).
+3. Fix `dev.api` and `dev.worker` in a separate pull request: map `INFRAHUB_SYNC_RUNTIME_NETRC_FILE` to the file on the
    host, or leave it out.
-5. Resolve two conflicts in the branch that merges second, this one or `040-prometheus-metrics`: `dev/adr/README.md` and
+4. Resolve two conflicts in the branch that merges second, this one or `040-prometheus-metrics`: `dev/adr/README.md` and
    `infrahub_sync/service/serve.py`.
-6. Check the number of the ADR at the merge. The number 0077 was free on every branch, but three other branches each
+5. Check the number of the ADR at the merge. The number 0077 was free on every branch, but three other branches each
    hold a different record 0076.
-7. Port the change to the Helm chart after the merge.
+6. Port the change to the Helm chart after the merge.
