@@ -1,0 +1,82 @@
+changelog/+remove-sync-bootstrap.removed.md
+  s_5bf492f491c7ad::t_cac67e534a81cb 5
+  s_5bf492f491c7ad::t_334bb59bf83ee3 1-4,6
+infrahub_sync/service/bootstrap.py
+  s_5bf492f491c7ad::t_da2c24ff7069aa 179,206,942,945
+  s_5bf492f491c7ad::t_cd56646cfdf6a8 110
+dev/adr/0077-the-sync-api-sets-up-its-own-deployment-when-it-starts.md
+  s_5bf492f491c7ad::t_d21765eff7fdd1 1-125,127-177,179-187,193
+  s_5bf492f491c7ad::t_ee2dedaebbdac0 126
+  s_5bf492f491c7ad::t_2bbfa2798cc262 178
+  s_5bf492f491c7ad::t_6e119f0323a832 188-192
+changelog/+bootstrap-record.added.md
+  s_a664abd5adf88e::t_fc889e0f43e154 1
+changelog/+compose-store-credentials-ca.added.md
+  s_a664abd5adf88e::t_d93a3759274a35 1
+changelog/+prefect-access-boundary.security.md
+  s_a664abd5adf88e::t_fe2ba2d7790b26 3
+changelog/+structlog-logging.changed.md
+  s_a664abd5adf88e::t_bdc8dbae21a473 1
+changelog/+upgrade-steps.changed.md
+  s_a664abd5adf88e::t_690a8ce77f6e26 1
+dev/adr/0026-the-compose-deployment-takes-an-external-store-credentials-and-ca-from-env.md
+  s_a664abd5adf88e::t_c44a4cfaf61929 6-7,66-80
+dev/adr/0028-the-bundled-object-store-runs-from-the-silo-image.md
+  s_a664abd5adf88e::t_e27944a4f8ae7a 3-4,57-62
+dev/adr/0029-the-development-stack-is-one-compose-file-with-profiles.md
+  s_a664abd5adf88e::t_09fcc22d1e03ea 3-4,112-119
+dev/adr/0045-the-kubernetes-deployment-orders-its-start-with-a-hashed-job-and-a-bootstrap-record.md
+  s_a664abd5adf88e::t_215f94512b0ab2 3-4,140-162
+dev/adr/0051-a-schedule-is-a-prefect-schedule-and-the-worker-admits-each-start.md
+  s_a664abd5adf88e::t_51158bda7d1828 3-4,104-122
+dev/adr/README.md
+  s_a664abd5adf88e::t_aad9f3b771a5ce 81,88,91,147,163,278-282
+dev/guidelines/secret-redaction.md
+  s_a664abd5adf88e::t_18af04fcf135ce 29
+dev/knowledge/orchestration-prefect.md
+  s_a664abd5adf88e::t_d861bdc32e0bfe 74-76,385-387,391-392,395-403
+dev/knowledge/repository-tour.md
+  s_a664abd5adf88e::t_531350d699808f 116-118,193-194,635-636
+dev/knowledge/service-from-source.md
+  s_a664abd5adf88e::t_680c8a0e54cac9 49-51,55-72,84-86
+dev/knowledge/sync-architecture.md
+  s_a664abd5adf88e::t_6293751cb38c50 45-51,160-165,170-171,233-238
+docs/docs/development-stack.mdx
+  s_a664abd5adf88e::t_d32859a163669d 207-209
+infrahub_sync/service/adapter_bootstrap.py
+  s_a664abd5adf88e::t_9e21ee18d6bba0 25-27
+infrahub_sync/service/app.py
+  s_a664abd5adf88e::t_93ab302cb1fa36 503-504
+infrahub_sync/service/presentation.py
+  s_a664abd5adf88e::t_206f6615a831eb 8-9
+infrahub_sync/service/schedules.py
+  s_a664abd5adf88e::t_1503822f649055 7-8
+tests/service/test_bootstrap_adapters.py
+  s_a664abd5adf88e::t_5aa48d9954b1b5 3,5-6,101,114
+tests/service/test_schedule_bootstrap.py
+  s_a664abd5adf88e::t_d943463cc8f99b 48,305
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f5285b7216073c35bcf9fcb0e0ae47bfaa68d9b7",
+  "prompts": {},
+  "sessions": {
+    "s_5bf492f491c7ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a919adc9-ec08-4a63-bc14-6111033c03d0",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_a664abd5adf88e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-aimpl-10-2abd9c98c8f2e074",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
