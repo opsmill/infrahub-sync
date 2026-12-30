@@ -1,0 +1,75 @@
+changelog/419.changed.md
+  s_77d35c627ebe0e::t_78d2506ff17099 1
+dev/adr/0072-destination-adapters-read-their-schema-through-a-class-method.md
+  s_77d35c627ebe0e::t_996ae0dfcbbbc5 5-7
+dev/adr/0076-an-account-can-have-five-destination-checks-that-have-not-ended.md
+  s_77d35c627ebe0e::t_a7170e28951edc 1-83
+dev/adr/README.md
+  s_77d35c627ebe0e::t_28011c10cb1104 258,278-281
+dev/knowledge/repository-tour.md
+  s_77d35c627ebe0e::t_339f0c7c40e334 385-391
+dev/specs/036-write-non-infrahub-destinations/contracts/destination-check-job.md
+  s_77d35c627ebe0e::t_10bbe98619f4b4 43-47,105-108
+dev/specs/036-write-non-infrahub-destinations/data-model.md
+  s_77d35c627ebe0e::t_642e9dd9584458 66
+docs/docs/deploy/troubleshoot.mdx
+  s_77d35c627ebe0e::t_15bc55929ac024 249
+docs/docs/mapping/register-and-validate.mdx
+  s_77d35c627ebe0e::t_6ae456704a225c 37-38,158-159
+docs/docs/reference/durable-product-records.mdx
+  s_77d35c627ebe0e::t_ede1a5407a9ce6 399-406
+docs/docs/reference/python-api.mdx
+  s_77d35c627ebe0e::t_4145c42ed59dac 66-67
+docs/docs/reference/sync-http-api.mdx
+  s_77d35c627ebe0e::t_d12b47ac077806 152,1467-1469,1495-1527
+docs/docs/reference/validation-messages.mdx
+  s_77d35c627ebe0e::t_8bc5f9c5a2820b 40
+frontend/src/api/types.generated.ts
+  s_77d35c627ebe0e::t_008869a7f5d461 266-267,369-370,718,5423-5431,5736-5744
+frontend/src/features/configurations/ConfigurationReview.test.tsx
+  s_77d35c627ebe0e::t_e2556eb79b62de 20,32,467-606
+frontend/src/features/configurations/ConfigurationReview.tsx
+  s_77d35c627ebe0e::t_07b787a6d76b6d 49,88-93,654-658,746,791
+frontend/src/features/configurations/configuration-review.test.ts
+  s_77d35c627ebe0e::t_cf0de91edc2cdb 8,15,403-422
+frontend/src/features/configurations/configuration-review.ts
+  s_77d35c627ebe0e::t_36a50196e09021 360-374
+infrahub_sync/cli.py
+  s_77d35c627ebe0e::t_9c10baca29c2bf 72-77,469,508-515
+infrahub_sync/client/client.py
+  s_77d35c627ebe0e::t_dca80ef3eb8be4 136-137,582-584,628-630
+infrahub_sync/client/errors.py
+  s_77d35c627ebe0e::t_17d4907c007f49 84-97
+infrahub_sync/product_store/destination_checks.py
+  s_77d35c627ebe0e::t_eb4ada52143506 20-25,34,46,54,59-63,132-147,158-165,187-197,212-213,296-300,302-307,309-315,354-356,398-402,407-410,427-428,445-448
+infrahub_sync/product_store/store.py
+  s_77d35c627ebe0e::t_8d965988f9c28a 2033,7443-7452,7454-7458,7480-7483,7542-7545,10163-10166,10168,10174-10175,10195-10196,10240-10244
+infrahub_sync/service/config_routes.py
+  s_77d35c627ebe0e::t_bf0b4fd466f9d3 20-25,56-60,110,120-126,672-675,778-782,784-792,1240-1241,1370-1371
+infrahub_sync/service/flow.py
+  s_77d35c627ebe0e::t_ef55c58b58c7f7 2711-2715
+tests/cli/test_client_commands.py
+  s_77d35c627ebe0e::t_af2e8b3738925b 448-505
+tests/client/test_client.py
+  s_77d35c627ebe0e::t_681f6b1049c7ce 1622-1649
+tests/product_store/test_destination_check_jobs.py
+  s_77d35c627ebe0e::t_81a98847573322 3-5,10,12,15,22,26,29,32,35-36,43-50,490-800
+tests/service/test_destination_check_job.py
+  s_77d35c627ebe0e::t_3f9c46f0e425d7 30,32,36-37,44,173-189,419-523,1040-1080
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b43336a7fec817a31a257ba67d36d80f65537f53",
+  "prompts": {},
+  "sessions": {
+    "s_77d35c627ebe0e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-aci-508-36a4300af66cbd11",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
