@@ -1,14 +1,16 @@
 # Implementation report: the Sync API sets up its own deployment, without the `sync-bootstrap` container
 
-- Result: complete. All 40 tasks are done, and all six success criteria are met on one machine.
+- Result: complete. All 40 tasks are done, and all six success criteria are met on one machine. One development task
+  that FR-019 names, `dev.api`, does not start on the host. The cause is older than this branch and is not fixed.
 - Specification: `dev/specs/041-remove-sync-bootstrap`
 - Local branch: `041-remove-sync-bootstrap`. Nothing is pushed, and no pull request exists.
 - Base commit of this report and of the review: `59b9cabae`. The commits between `origin/feature/v3-develop`
   (`f075ff2bb`) and this one hold only the specification.
-- Head commit before this report: `6330bb4d4`
-- Time: about 9 hours, from 2026-12-29 20:00 to 2026-12-30 05:14 (+01:00)
-- Size: 95 files. Product code, tasks and Compose files: 1014 lines added and 318 removed. Tests: 5523 lines added and
-  250 removed.
+- Head commit before this version of the report: `85e472dd9`
+- Time: about 9 hours, from 2026-12-29 20:00 to 2026-12-30 05:14 (+01:00). The independent review, its fixes and
+  their checks followed on 2026-12-30 and ended at 14:21.
+- Size: 101 files. Product code, tasks and Compose files: 1038 lines added and 296 removed. Tests: 5840 lines added and
+  251 removed.
 
 The measured values are in [measurements/acceptance.md](measurements/acceptance.md).
 
@@ -31,6 +33,7 @@ the next one started: the commits, the task marks, the diff and the test output.
 | 10. Developer pages, ADR 0077 and changelog | T032–T034 | 3 | 0 | 0 | f5285b721, 79f7e35f5, c66cc2a97 |
 | Fixes after the review | None | – | – | – | b0ec0ec9a, 1576a745b, f7fe1602e, f50ab8cf8, 0e1a0edbc |
 | 11. Checks before the merge | T035–T040 | 6 | 0 | 0 | 12888952f, ae2c6682f, 6330bb4d4 |
+| Fixes after the independent review | None | – | – | – | efea9409f, ac51a75bc, 4be1789f0, edb1a39ee, feb5fc3e1, e39f38cdb, 160274f89, 85e472dd9 |
 
 ### Decisions and surprises in the code
 
@@ -68,21 +71,42 @@ the next one started: the commits, the task marks, the diff and the test output.
 - `changelog/+upgrade-steps.changed.md` still gives the parameter `confirm_left_out` as the reason to apply the Prefect
   deployment again. The sentence is older than this branch and is not changed.
 
+## How far the work was test first
+
+[tasks.md](tasks.md) requires that the tests are written first and are viewed to fail. An agent that wrote none of the code
+checked this in the transcripts of the workers, because most commits hold the tests and the code together. The order is
+proven for most of the behaviour, with these exceptions:
+
+- Tests first, but the first failure was only an `ImportError`: T001 to T003, T006, and T011 to T013.
+- Tests first, but the run did not show the reasons for the failures: T009 and T010.
+- Written after the code: the test of the refusal text (T007), the test of an absent AWS profile (T008), one test of the
+  lost session (`f8308674a`), and one test in `tests/test_log.py` (`2281feab0`).
+- Written after the code, as the plan intended: the 13 new Compose tests of T019 to T026.
+
+The same agent then put 48 deliberate faults into the code, one at a time. The tests detected 47. The missed one, a session
+that PostgreSQL ends during the wait for the setup lock, has a test since `4be1789f0`. On the fixes after its review, the
+tests detected 17 of 18 faults, and `85e472dd9` adds the test for the missed one.
+
+For the fixes after the independent review, the tests of the shared match, of the idle limit and of the answer texts failed
+on the behaviour before the code was written. The other new tests cover code that was already correct. Each of them failed
+with a deliberate fault.
+
 ## Tasks not completed
 
 None.
 
 ## Evidence that each new or changed test passed
 
-253 rows (197 unit, 28 integration, 28 e2e), and none is missing. A row can stand for several cases of one test.
+265 rows (206 unit, 31 integration, 28 e2e), and none is missing. A row can stand for several cases of one test.
 
-- The diff adds or changes 183 test functions, and 152 of them are new or have a new name. Each one has a row, and each
-  one passed in the checks of phase 11.
+- The diff adds or changes 195 Python test functions, and 158 of them are new or have a new name. Each one has a row.
+  183 of them are from the work before the independent review, and each of these passed in the checks of phase 11.
 - Phase 6 changed only the docstring of two tests in `tests/dev_stack/test_deps_mode.py` and gave no row for them. Their
   rows come from the full unit run of phase 11.
 - Two tests of phase 2 have no row, because a fix after the review replaced them with the tests of the new log levels.
-- The changed code is the same in phase 11 and in the head commit. The commits after `0e1a0edbc` change only
-  documentation and this specification.
+- The product code changed again after phase 11, in the fixes after the independent review: `schedules.py`,
+  `bootstrap.py`, a docstring of `start_check.py`, and one text of the web interface. The runs on the fixed code are
+  below.
 
 Summary lines of the full runs in phase 11:
 
@@ -94,8 +118,21 @@ Summary lines of the full runs in phase 11:
 - Compose suite, 2026-12-30T04:25:45+01:00, image of `0e1a0edbc`:
   `82 passed, 545 deselected, 15 warnings in 1480.74s (0:24:40)`
 
-After the last commit, `6330bb4d4`, which changes two passages of the upgrade page, only the documentation tests ran:
+After the commit `6330bb4d4`, which changes two passages of the upgrade page, the documentation tests ran:
 `674 passed in 14.46s`. The documentation was not built again.
+
+Summary lines of the runs on the fixed code:
+
+- `invoke tests.tests-unit`, 2026-12-30, on `feb5fc3e1`: `17634 passed, 7 skipped, 6 xfailed, 168 warnings in 137.76s (0:02:17)`
+- `invoke tests.tests-product-store-postgresql`, 2026-12-30, on `feb5fc3e1`:
+  `676 passed, 1987 deselected, 1 warning in 335.04s (0:05:35)`
+- `tests/service`, 2026-12-30T14:01:38+01:00, on `85e472dd9`: `6470 passed, 3 skipped, 4 xfailed, 19 warnings in 110.00s`
+- Tests of the setup lock on PostgreSQL 16, 2026-12-30T14:05:17+01:00, on `85e472dd9`: `21 passed in 12.25s`
+- Compose tests of the start, of the repeated setup and of the external store, 2026-12-30T14:05:46+01:00, image of
+  `85e472dd9`: `36 passed in 929.64s (0:15:29)`
+
+The other 46 tests of the Compose suite, the image tests and the measurements of the success criteria were not repeated on
+the fixed code.
 
 ### Commands and environments of the runs
 
@@ -123,8 +160,14 @@ The files of the test command of each phase are in [tasks.md](tasks.md).
 | Run 18 | `uv run --no-sync pytest tests/compose/test_documentation.py tests/test_development_stack_docs.py tests/test_task_names_in_docs.py tests/test_no_pinned_candidate_version.py -v` | commit c66cc2a97, no container |
 | Run 19 | `uv run --no-sync invoke tests.tests-unit` | commit ae2c6682f, Python 3.11.8, macOS, 18 test processes |
 | Run 20 | `uv run --no-sync pytest -v -rs tests/service/test_schedule*.py tests/service/test_setup_at_start.py` | commit 0e1a0edbc, no container |
+| Run 21 | `PRODUCT_STORE_TEST_POSTGRESQL_DSN="<DSN of the disposable server>" uv run --no-sync pytest -v -rs -m integration tests/product_store/test_setup_lock.py` | commit 85e472dd9, postgres:16-alpine in a disposable container |
+| Run 22 | `uv run --no-sync pytest -v tests/service/test_schedule_prefect.py` | commit 85e472dd9, no container |
+| Run 23 | `INFRAHUB_SYNC_DOCKER_IMAGE=infrahub-sync VERSION=spec-041 INFRAHUB_SYNC_COMPOSE_PROJECT_PREFIX=sync-041 uv run --no-sync pytest -v -rs -m compose tests/compose/test_setup_in_compose.py tests/compose/test_bootstrap_idempotence.py tests/compose/test_external_store.py` | commit 85e472dd9, image infrahub-sync:spec-041 of the same commit, macOS with OrbStack |
+| Run 24 | `vitest run src/api/queries.test.ts` in `frontend/` | commit 160274f89 |
 
 ### Tests
+
+In runs 21 and 22, log lines can stand between the test identifier and the word `PASSED`. The rows leave them out.
 
 | Test id | Type | Run | Passed at | Verbatim pass line |
 |---|---|---|---|---|
@@ -150,7 +193,7 @@ The files of the test command of each phase are in [tasks.md](tasks.md).
 | tests/product_store/test_bootstrap_record.py::test_a_database_of_3_0_0a8_then_holds_one_row_in_each_table (1 case) | integration | Run 2 | 2026-12-29T21:06:13+01:00 | `tests/product_store/test_bootstrap_record.py::test_a_database_of_3_0_0a8_then_holds_one_row_in_each_table PASSED` |
 | tests/product_store/test_contract.py::test_refuse_unusable_database_raises_the_error_and_changes_nothing (3 cases) | integration | Run 2 | 2026-12-29T21:06:13+01:00 | `tests/product_store/test_contract.py::test_refuse_unusable_database_raises_the_error_and_changes_nothing[postgresql-missing-column] PASSED` |
 | tests/product_store/test_contract.py::test_refuse_unusable_database_accepts_an_empty_database_and_creates_nothing (1 case) | integration | Run 2 | 2026-12-29T21:06:13+01:00 | `tests/product_store/test_contract.py::test_refuse_unusable_database_accepts_an_empty_database_and_creates_nothing[postgresql] PASSED` |
-| `tests/service/test_schedule_prefect.py::test_a_failed_stop_step_skips_the_match_and_fails_the_attempt` | unit | Run 3 | 2026-12-29T21:29:04+01:00 | `tests/service/test_schedule_prefect.py::test_a_failed_stop_step_skips_the_match_and_fails_the_attempt PASSED` |
+| `tests/service/test_schedule_prefect.py::test_a_failed_stop_step_skips_the_match_and_fails_the_attempt` | unit | Run 22 | 2026-12-30T14:05:31+01:00 (start of the run) | `tests/service/test_schedule_prefect.py::test_a_failed_stop_step_skips_the_match_and_fails_the_attempt PASSED` |
 | `tests/service/test_schedule_prefect.py::test_a_repeated_failure_of_the_start_is_a_debug_line_and_the_success_after_it_an_info_line` (5 cases) | unit | Run 3 | 2026-12-29T21:29:04+01:00 | `tests/service/test_schedule_prefect.py::test_a_repeated_failure_of_the_start_is_a_debug_line_and_the_success_after_it_an_info_line[_fail_the_read] PASSED`<br>`tests/service/test_schedule_prefect.py::test_a_repeated_failure_of_the_start_is_a_debug_line_and_the_success_after_it_an_info_line[_fail_the_stop_step] PASSED`<br>`tests/service/test_schedule_prefect.py::test_a_repeated_failure_of_the_start_is_a_debug_line_and_the_success_after_it_an_info_line[_fail_the_store_in_the_match] PASSED`<br>`tests/service/test_schedule_prefect.py::test_a_repeated_failure_of_the_start_is_a_debug_line_and_the_success_after_it_an_info_line[_break_the_task_manager] PASSED`<br>`tests/service/test_schedule_prefect.py::test_a_repeated_failure_of_the_start_is_a_debug_line_and_the_success_after_it_an_info_line[_break_the_stop_step] PASSED` |
 | `tests/service/test_schedule_prefect.py::test_a_missing_prefect_deployment_is_a_warning_that_names_the_bootstrap_command` | unit | Run 3 | 2026-12-29T21:29:04+01:00 | `tests/service/test_schedule_prefect.py::test_a_missing_prefect_deployment_is_a_warning_that_names_the_bootstrap_command PASSED` |
 | `tests/service/test_schedule_prefect.py::test_a_schedule_that_prefect_no_longer_holds_is_a_warning_without_the_bootstrap_command` | unit | Run 3 | 2026-12-29T21:29:04+01:00 | `tests/service/test_schedule_prefect.py::test_a_schedule_that_prefect_no_longer_holds_is_a_warning_without_the_bootstrap_command PASSED` |
@@ -344,7 +387,7 @@ The files of the test command of each phase are in [tasks.md](tasks.md).
 | `tests/compose/test_external_store.py::test_a_store_that_accepts_a_second_create_only_write_stops_bootstrap` | e2e | Run 13 | 2026-12-29T23:51:53+0100 (end of the run) | `tests/compose/test_external_store.py::test_a_store_that_accepts_a_second_create_only_write_stops_bootstrap PASSED` |
 | `tests/compose/test_external_store.py::test_a_plan_reaches_netbox_infrahub_and_the_store_behind_a_private_ca` | e2e | Run 13 | 2026-12-29T23:51:53+0100 (end of the run) | `tests/compose/test_external_store.py::test_a_plan_reaches_netbox_infrahub_and_the_store_behind_a_private_ca PASSED` |
 | `tests/compose/test_external_store.py::test_without_the_ca_bootstrap_refuses_the_tls_store` | e2e | Run 13 | 2026-12-29T23:51:53+0100 (end of the run) | `tests/compose/test_external_store.py::test_without_the_ca_bootstrap_refuses_the_tls_store PASSED` |
-| `tests/compose/test_bootstrap_idempotence.py::test_the_sync_bootstrap_repeats_without_duplicating_any_durable_object` | e2e | Run 13 | 2026-12-29T23:51:53+0100 (end of the run) | `tests/compose/test_bootstrap_idempotence.py::test_the_sync_bootstrap_repeats_without_duplicating_any_durable_object PASSED` |
+| `tests/compose/test_bootstrap_idempotence.py::test_the_bootstrap_command_repeats_without_duplicating_any_durable_object` | e2e | Run 23 | 2026-12-30T14:21:17+01:00 (end of the run) | `tests/compose/test_bootstrap_idempotence.py::test_the_bootstrap_command_repeats_without_duplicating_any_durable_object PASSED` |
 | `tests/compose/test_bootstrap_idempotence.py::test_on_an_empty_silo_volume_the_bootstrap_creates_the_bucket_and_a_repeat_keeps_it` | e2e | Run 13 | 2026-12-29T23:51:53+0100 (end of the run) | `tests/compose/test_bootstrap_idempotence.py::test_on_an_empty_silo_volume_the_bootstrap_creates_the_bucket_and_a_repeat_keeps_it PASSED` |
 | `tests/compose/test_bootstrap_idempotence.py::test_a_repeated_bootstrap_leaves_an_explicitly_registered_configuration_alone` | e2e | Run 13 | 2026-12-29T23:51:53+0100 (end of the run) | `tests/compose/test_bootstrap_idempotence.py::test_a_repeated_bootstrap_leaves_an_explicitly_registered_configuration_alone PASSED` |
 | `tests/compose/test_configuration_free_startup.py::test_a_repeated_bootstrap_leaves_registered_content_exactly_as_it_was` | e2e | Run 13 | 2026-12-29T23:51:53+0100 (end of the run) | `tests/compose/test_configuration_free_startup.py::test_a_repeated_bootstrap_leaves_registered_content_exactly_as_it_was PASSED` |
@@ -381,14 +424,28 @@ The files of the test command of each phase are in [tasks.md](tasks.md).
 | `tests/service/test_setup_at_start.py::test_a_fault_of_the_check_is_not_reported_as_a_lost_session` | unit | Run 20 | 2026-12-30T03:40:25+0100 | `tests/service/test_setup_at_start.py::test_a_fault_of_the_check_is_not_reported_as_a_lost_session PASSED` |
 | `tests/service/test_schedule_prefect.py::test_another_task_runs_between_two_schedules_of_the_start[stop step]` | unit | Run 20 | 2026-12-30T03:40:25+0100 | `tests/service/test_schedule_prefect.py::test_another_task_runs_between_two_schedules_of_the_start[stop step] PASSED` |
 | `tests/service/test_schedule_prefect.py::test_another_task_runs_between_two_schedules_of_the_start[match]` | unit | Run 20 | 2026-12-30T03:40:25+0100 | `tests/service/test_schedule_prefect.py::test_another_task_runs_between_two_schedules_of_the_start[match] PASSED` |
+| `tests/product_store/test_setup_lock.py::test_a_low_limit_of_the_server_for_idle_sessions_does_not_end_the_setup` | integration | Run 21 | 2026-12-30T14:05:17+01:00 (start of the run) | `tests/product_store/test_setup_lock.py::test_a_low_limit_of_the_server_for_idle_sessions_does_not_end_the_setup PASSED` |
+| `tests/product_store/test_setup_lock.py::test_a_server_that_does_not_know_the_limit_for_idle_sessions_accepts_the_other_limits` | integration | Run 21 | 2026-12-30T14:05:17+01:00 (start of the run) | `tests/product_store/test_setup_lock.py::test_a_server_that_does_not_know_the_limit_for_idle_sessions_accepts_the_other_limits PASSED` |
+| `tests/product_store/test_setup_lock.py::test_a_session_that_postgresql_ends_during_the_wait_for_the_lock_ends_the_process` (2 cases) | integration | Run 21 | 2026-12-30T14:05:17+01:00 (start of the run) | `tests/product_store/test_setup_lock.py::test_a_session_that_postgresql_ends_during_the_wait_for_the_lock_ends_the_process[sync-api] PASSED` |
+| `tests/service/test_schedule_prefect.py::test_the_answer_says_when_the_schedules_are_matched_again` (2 cases) | unit | Run 22 | 2026-12-30T14:05:31+01:00 (start of the run) | `tests/service/test_schedule_prefect.py::test_the_answer_says_when_the_schedules_are_matched_again[orchestration] PASSED` |
+| `tests/service/test_schedule_prefect.py::test_requests_that_arrive_during_a_match_share_the_next_one` | unit | Run 22 | 2026-12-30T14:05:31+01:00 (start of the run) | `tests/service/test_schedule_prefect.py::test_requests_that_arrive_during_a_match_share_the_next_one PASSED` |
+| `tests/service/test_schedule_prefect.py::test_a_request_that_arrives_during_a_shared_match_gets_the_match_after_it` | unit | Run 22 | 2026-12-30T14:05:31+01:00 (start of the run) | `tests/service/test_schedule_prefect.py::test_a_request_that_arrives_during_a_shared_match_gets_the_match_after_it PASSED` |
+| `tests/service/test_schedule_prefect.py::test_a_change_that_is_stored_during_a_match_is_in_prefect_when_the_request_is_answered` | unit | Run 22 | 2026-12-30T14:05:31+01:00 (start of the run) | `tests/service/test_schedule_prefect.py::test_a_change_that_is_stored_during_a_match_is_in_prefect_when_the_request_is_answered PASSED` |
+| `tests/service/test_schedule_prefect.py::test_each_caller_that_waited_reports_the_failure_of_the_shared_match` | unit | Run 22 | 2026-12-30T14:05:31+01:00 (start of the run) | `tests/service/test_schedule_prefect.py::test_each_caller_that_waited_reports_the_failure_of_the_shared_match PASSED` |
+| `tests/service/test_schedule_prefect.py::test_the_callers_that_share_a_match_do_not_report_the_failure_of_the_match_before_it` | unit | Run 22 | 2026-12-30T14:05:31+01:00 (start of the run) | `tests/service/test_schedule_prefect.py::test_the_callers_that_share_a_match_do_not_report_the_failure_of_the_match_before_it PASSED` |
+| `tests/service/test_schedule_prefect.py::test_a_shared_match_that_is_cancelled_is_the_match_of_no_caller` | unit | Run 22 | 2026-12-30T14:05:31+01:00 (start of the run) | `tests/service/test_schedule_prefect.py::test_a_shared_match_that_is_cancelled_is_the_match_of_no_caller PASSED` |
+| `tests/service/test_schedule_prefect.py::test_the_number_of_requests_does_not_lengthen_the_wait_while_prefect_does_not_answer` | unit | Run 22 | 2026-12-30T14:05:31+01:00 (start of the run) | `tests/service/test_schedule_prefect.py::test_the_number_of_requests_does_not_lengthen_the_wait_while_prefect_does_not_answer PASSED` |
+| `frontend/src/api/queries.test.ts` | unit | Run 24 | 2026-12-30T14:01:38+01:00 | `45 passed (45)` |
 
 ## Review findings
 
-Review mode: command (/code-review)
+Review mode: command (/code-review), then an independent review by an agent that wrote none of the code
+
+### Findings of `/code-review`
 
 The command reviewed `59b9cabae..HEAD` after phase 10. It returned six findings from its first pass, and said that its
-second pass did not finish. Each finding was then checked against the code. The five fix commits were read, but
-`/code-review` did not run on them.
+second pass did not finish. Each finding was then checked against the code. `/code-review` did not run on the five fix
+commits. The independent review below covers them.
 
 | Severity | File | Finding | Result |
 |---|---|---|---|
@@ -399,11 +456,41 @@ second pass did not finish. Each finding was then checked against the code. The 
 | Low | `infrahub_sync/service/bootstrap.py` | `_require_setup_lock` caught every exception | Fixed in f7fe1602e |
 | Low | `infrahub_sync/service/serve.py` | The logger has a fixed name | Not changed: `bootstrap.py` does the same, because the module runs as `__main__` |
 
-What remains after the fixes:
+### Findings of the independent review
 
-- A request that changes a schedule waits while a match runs. With 200 schedules to create in Prefect, a match took
-  132.5 s ([research.md](research.md), R8).
+The user asked for this review. It read the whole production diff of `59b9cabae..46a42aa5a`, with real Sync API processes, a
+real Prefect server and PostgreSQL 16, and found no critical defect. It then reviewed the fixes, `46a42aa5a..e39f38cdb`,
+and its verdict was that the change is ready for a pull request. The commits `160274f89` and `85e472dd9` answer its second
+review. The conductor read their diff, and the reviewer did not.
+
+| Severity | File | Finding | Result |
+|---|---|---|---|
+| Important | `infrahub_sync/service/schedules.py` | Since b0ec0ec9a, schedule requests queue without a limit while Prefect accepts connections and does not answer. Each request adds a whole match, also when its client has gone | Fixed in efea9409f: the requests that wait share the next match |
+| Minor | `infrahub_sync/service/bootstrap.py` | A low `idle_session_timeout` of an external PostgreSQL server ends the setup at every start | Fixed in ac51a75bc |
+| Minor | `infrahub_sync/service/bootstrap.py` | An operator cannot change the time limits of the setup | Not changed: [spec.md](spec.md) chooses these limits |
+| Minor | `infrahub_sync/service/schedules.py`, `infrahub_sync/service/start_check.py`, web interface, documentation | The texts about the next match and about `depends_on` were not exact | Fixed in feb5fc3e1 and 160274f89 |
+| Minor | `infrahub_sync/service/bootstrap.py` | `product-store-unavailable` covers every database cause | Not changed: older than this branch |
+| Minor | `tests/product_store/test_setup_lock.py`, `tests/service/test_schedule_prefect.py` | Three gaps in the tests | Fixed in 4be1789f0, edb1a39ee and 85e472dd9 |
+| Minor | `tasks/dev.py` | `dev.api` does not start on the host | Not fixed: older than this branch |
+| Minor | `infrahub_sync/service/schedules.py`, `_after_match` | A deletion that is stored while another request on the same schedule waits can be recorded as synced when its own match fails, while Prefect still holds the schedule. By reading, the worker refuses such a start, and the next successful match removes the schedule | Not fixed: older than this branch, since [#437](https://github.com/opsmill/infrahub-sync/pull/437) |
+
+Measured by the reviewer with a Prefect address that does not answer, 1 s for each request and 1 retry:
+
+| Measurement | Base | Before the fix | After the fix |
+|---|---|---|---|
+| Answer to a fifth request, after four clients gave up | 4.0 s | 19.3 s | 6.8 s |
+| Slowest answer to four requests sent together | 3.9 s | 16.3 s | 8.1 s |
+| Return of the liveness loop | 4.6 s | 24.4 s | 8.1 s |
+
+### What remains after the fixes
+
+- A request that changes a schedule waits for the rest of the match that runs and for one more. With 200 schedules to
+  create in Prefect, a match took 132.5 s ([research.md](research.md), R8). While Prefect does not answer, and with the
+  default limits of its client, two matches take about 12 to 14 minutes. This value is calculated, not measured. The change
+  is stored before the wait.
 - A match in another Sync API process can still overlap.
+- Two of the 48 deliberate faults make a test wait without an end. `pyproject.toml` sets no time limit for a test, so CI
+  would report the time limit of the job, without the name of the test.
 
 ## Decisions made without the user
 
@@ -417,10 +504,13 @@ What remains after the fixes:
   `dev/specs/041-remove-sync-bootstrap`.
 - The review ran before phase 11, not after it, so that the full checks ran once, on the final code.
 - The severities in the table above were set during the check of the findings.
-- Two findings of the review were not fixed, for the reasons in the table.
+- Two findings of `/code-review` were not fixed, for the reasons in the table.
+- The user approved the fix of the queue, of the idle limit, of the first two test gaps and of the inexact texts. The
+  reviewer suggested a time limit for the queue. The fix shares the next match instead, because a time limit could stop
+  a correct match of many schedules. The reviewer agreed in its second review.
 - The conductor, not the worker of phase 11, made the commit `6330bb4d4`. The upgrade page now describes each earlier
   release that has a separate container for the setup. Only 3.0.0a8 was run.
-- The evidence is in two tables, one for the runs and one for the tests, because 253 rows share 20 runs. The
+- The evidence is in two tables, one for the runs and one for the tests, because 265 rows share 24 runs. The
   implementation command names one table with six columns.
 - `dev.api` does not start on the host, and this is not fixed. `host_environment` in `tasks/dev.py` passes the container
   path in `INFRAHUB_SYNC_RUNTIME_NETRC_FILE` to the process on the host. The base commit has the same function, the same
@@ -435,12 +525,13 @@ What remains after the fixes:
 - The tests with Python 3.12 and 3.13 on the host. The image holds Python 3.13.
 - An upgrade to a build with a later version number than 3.0.0a8, because this branch has the same version number.
 - `dev.worker`. It gets the same variable that stops `dev.api`.
+- The setup on a PostgreSQL server before version 14. The reviewer ran only the statement of the session limits on
+  PostgreSQL 13, which accepts it.
 
 ## Suggested next steps
 
 1. Read ADR 0077 and the four choices above.
-2. Run `/code-review` again before the merge. Its second pass did not finish, and it did not review the five fix commits,
-   which change the lock and the pauses of the schedule match in `app.py` and `schedules.py`.
+2. Open an issue for the deletion that can be recorded as synced too early (`_after_match`).
 3. Open the pull request into `feature/v3-develop`.
 4. Fix `dev.api` and `dev.worker` in a separate pull request: map `INFRAHUB_SYNC_RUNTIME_NETRC_FILE` to the file on the
    host, or leave it out.
