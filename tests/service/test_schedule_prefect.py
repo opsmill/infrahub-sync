@@ -817,6 +817,16 @@ def _fail_the_stop_step(api: ScheduleApi, broken: pytest.MonkeyPatch) -> None:
     broken.setattr(api.projection, "list_schedules", refuse)
 
 
+def _fail_only_the_stop_step(api: ScheduleApi, broken: pytest.MonkeyPatch) -> None:
+    """Make the store refuse the account of an owner, which the stop step reads and the match does not."""
+
+    def refuse(_account_id: str) -> None:
+        raise ProductStoreProviderError
+
+    broken.setattr(schedules, "_STOP_RETRY_SECONDS", 0)
+    broken.setattr(api.schedules._resolver, "principal_of", refuse)
+
+
 def _fail_the_store_in_the_match(api: ScheduleApi, broken: pytest.MonkeyPatch) -> None:
     """Make the store fail in the match itself, after the stop step."""
 
@@ -862,7 +872,8 @@ def test_a_failed_stop_step_skips_the_match_and_fails_the_attempt(
     api.orchestration.schedules.clear()
 
     with monkeypatch.context() as broken:
-        _fail_the_stop_step(api, broken)
+        # Only the stop step fails: a match would succeed, and would create the schedule in Prefect.
+        _fail_only_the_stop_step(api, broken)
         failure = _start(api)
 
     assert failure is not None
