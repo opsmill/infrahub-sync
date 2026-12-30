@@ -11,35 +11,45 @@ running. The test of the two processes and the test of the upgrade each have a d
 
 from __future__ import annotations
 
-import json
 import re
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
-from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from datetime import datetime, timedelta
+from typing import TYPE_CHECKING
 
 import pytest
 
 from tests.compose.lifecycle import (
-    Deployment,
-    api_client,
+    HEALTH_CHECK_SECONDS,
+    HELD_SCHEDULES,
+    MATCHES,
+    RECORDED,
+    SETUP_LINES,
+    bring_up,
+    cron_in_six_months,
     docker,
-    idempotency,
     inspect,
-    operator_environment,
+    moment,
+    one_deployment,
+    prefect_json,
     probe_json,
-    register,
+    probe_with,
     run_bootstrap,
+    setup_lines,
+    start_log,
+    started_at,
+    store_schedule,
     wait_for,
+    wait_until_healthy,
     worker_state,
 )
-from tests.compose.test_configuration_free_startup import declared_configuration
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
+
+    from tests.compose.lifecycle import Deployment
 
 pytestmark = pytest.mark.compose
 
@@ -47,11 +57,7 @@ pytestmark = pytest.mark.compose
 API_PORT = 8077
 TWO_PROCESSES_API_PORT = 8078
 UPGRADE_API_PORT = 8079
-# The Prefect port is not published; it only names the address of the Prefect UI.
-PREFECT_PORT_OFFSET = 3800
 
-# The time that the Compose health check gives `sync-api` before it reports it as unhealthy.
-HEALTH_CHECK_SECONDS = 170
 # SC-002: one failed match waits 60 s for the next one, and Prefect can answer late to the first of them.
 MATCH_AFTER_PREFECT_SECONDS = 150
 # SC-006: how soon after `sync-api` is healthy every stored schedule has its Prefect schedule.
@@ -67,19 +73,6 @@ SCHEDULES = 10
 DELETED_SCHEDULES = 5
 EVERY_MINUTE = "* * * * *"
 
-RECORDED = "bootstrap recorded for"
-MATCHES = "bootstrap record matches"
-# One pattern for each line that a setup logs, in the order of its steps.
-SETUP_LINES = (
-    r"bucket (?:created|present)",
-    r"object store refuses a second create-only write",
-    r"work pool (?:created|present)",
-    r"product schema converged",
-    r"deployment applied",
-    r"scheduled runs requested",
-    RECORDED,
-    r"the setup lock was held for",
-)
 BOOTSTRAP_COMMAND = "python -m infrahub_sync.service.bootstrap"
 
 # The record and the hash. `xmin` is the transaction that wrote the row, so a write of the same values shows too.
@@ -131,26 +124,6 @@ with psycopg.connect(os.environ["INFRAHUB_SYNC_DATABASE_URL"]) as connection:
 print(json.dumps(updated))
 """
 
-# What every script for Prefect starts with. `held()` returns the Prefect schedules of the service deployment.
-PREFECT = """
-import base64, datetime, json, os, time, httpx
-credential = base64.b64encode(os.environ["PREFECT_API_AUTH_STRING"].encode()).decode()
-client = httpx.Client(
-    base_url="http://prefect-server:4200/api", headers={"Authorization": "Basic " + credential}, timeout=30
-)
-def ask(method, path, body=None):
-    answer = client.request(method, path, json=body)
-    answer.raise_for_status()
-    return answer.json() if answer.content else None
-deployment = ask("GET", "/deployments/name/infrahub-sync-service/run")["id"]
-def held():
-    return ask("GET", f"/deployments/{deployment}/schedules")
-"""
-
-HELD_SCHEDULES = """
-print(json.dumps(sorted([schedule["slug"], schedule["active"]] for schedule in held())))
-"""
-
 DELETE_SCHEDULES = """
 for schedule in held():
     if schedule["slug"] in given["slugs"]:
@@ -189,16 +162,6 @@ print(json.dumps([
 """
 
 
-def probe_with(deployment: Deployment, script: str, **given: object) -> Any:  # noqa: ANN401 -- see probe_json
-    """Run one script inside the deployment; the script reads its values from the mapping `given`."""
-    return probe_json(deployment, f"import json\ngiven = json.loads({json.dumps(given)!r})\n{script}")
-
-
-def prefect_json(deployment: Deployment, script: str, **given: object) -> Any:  # noqa: ANN401 -- see probe_json
-    """Run one script against the Prefect server of the deployment."""
-    return probe_with(deployment, PREFECT + script, **given)
-
-
 def set_recorded_version(deployment: Deployment, version: str) -> None:
     """Replace the Sync version in the bootstrap record, as a setup of that version would leave it."""
     written = probe_with(deployment, SET_RECORDED_VERSION, version=version)
@@ -212,40 +175,6 @@ def set_setting(deployment: Deployment, name: str, value: str) -> None:
     path.write_text("".join(f"{line}\n" for line in [*kept, f"{name}={value}"]), encoding="utf-8")
 
 
-def moment(timestamp: str) -> datetime:
-    """Return one time that Docker reports, which has nanoseconds and an offset or `Z`."""
-    return datetime.fromisoformat(re.sub(r"(\.\d{6})\d+", r"\1", timestamp))
-
-
-def started_at(container: str) -> str:
-    """Return when the current process of the container started, as Docker writes it."""
-    return str(inspect(container)["State"]["StartedAt"])
-
-
-def start_log(container: str) -> str:
-    """Return the whole log of the last start of a container, without the lines of the starts before it."""
-    result = docker(["logs", "--since", started_at(container), container])
-    assert result.returncode == 0, result.stderr
-    return result.output
-
-
-def setup_lines(log: str) -> list[str]:
-    """Return the pattern of each line of a setup that the log holds."""
-    return [pattern for pattern in SETUP_LINES if re.search(pattern, log)]
-
-
-def wait_until_healthy(container: str) -> None:
-    """Return once Docker reports the container as healthy, within the time of the Compose health check."""
-
-    def healthy() -> bool:
-        return inspect(container)["State"]["Health"]["Status"] == "healthy"
-
-    try:
-        wait_for("the container reporting healthy", healthy, timeout=HEALTH_CHECK_SECONDS)
-    except pytest.fail.Exception as error:
-        pytest.fail(f"{error}\n{start_log(container)[-3000:]}")
-
-
 def healthy_since(container: str) -> datetime:
     """Return when the first health check of the last start succeeded.
 
@@ -255,60 +184,6 @@ def healthy_since(container: str) -> datetime:
     start = moment(state["StartedAt"])
     checks = [check for check in state["Health"]["Log"] if check["ExitCode"] == 0]
     return min(ended for ended in (moment(check["End"]) for check in checks) if ended > start)
-
-
-def bring_up(deployment: Deployment, *services: str) -> None:
-    """Run `docker compose up -d --wait`, and report the log of the Sync API when it fails."""
-    launched = deployment.up(*services)
-    if launched.returncode != 0:
-        pytest.fail(f"{launched.stderr[-1500:]}\n{deployment.logs('sync-api').output[-4000:]}")
-
-
-def cron_in_six_months() -> str:
-    """Return a cadence with one start each year, about six months from today, so none falls due in a test."""
-    return f"0 0 1 {(datetime.now(UTC).month + 5) % 12 + 1} *"
-
-
-def store_schedule(deployment: Deployment, name: str, cron: str) -> str:
-    """Register a sync configuration with the given name, give it one schedule, and return the schedule identifier.
-
-    The schedule starts a `plan`, and no worker can run it: the addresses of the configuration resolve to nothing.
-    """
-    declared = declared_configuration()
-    declared["configuration"]["name"] = name
-    with api_client(deployment, deployment.setting("INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN")) as client:
-        config_id, registry_version = register(client, declared, "setup test: a configuration with one schedule")
-        created = client.post(
-            "/schedules",
-            headers=idempotency("compose-schedule"),
-            json={
-                "name": name,
-                "config_id": config_id,
-                "registry_version": registry_version,
-                "operation": "plan",
-                "cron": cron,
-            },
-        )
-    assert created.status_code == 201, created.text
-    return str(created.json()["schedule_id"])
-
-
-@contextmanager
-def one_deployment(image: str, canaries: dict[str, str], directory: Path, api_port: int) -> Iterator[Deployment]:
-    """A fresh project of the operator file, removed with its data at the end. Nothing is started yet."""
-    prefect_port = api_port - PREFECT_PORT_OFFSET
-    deployment = Deployment(
-        instance=f"setup{uuid.uuid4().hex[:12]}",
-        environment_file=operator_environment(
-            directory, image=image, canaries=canaries, api_port=api_port, prefect_port=prefect_port
-        ),
-        api_port=api_port,
-        prefect_port=prefect_port,
-    )
-    try:
-        yield deployment
-    finally:
-        deployment.down(volumes=True)
 
 
 @pytest.fixture(scope="module")

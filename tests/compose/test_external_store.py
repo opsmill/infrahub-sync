@@ -14,6 +14,10 @@ The private CA cases (spec 015 user story 3, SC-004) serve the store, Infrahub a
 stand-in over TLS with certificates from a test CA. A TLS front on the store's network answers
 as both `INFRAHUB_HOST`, which it forwards to the Infrahub fixture, and `NETBOX_HOST`, which it
 answers itself. The same front checks each HTTP client of the Sync package inside the image.
+
+The failure cases (spec 041, SC-004 and SC-005) start the Sync API while PostgreSQL, Prefect or the
+store is stopped, and with a key that the store refuses. The name of the store is not `object-store`,
+because a start that does not resolve that name reports a wrong setting and not a store that is down.
 """
 
 from __future__ import annotations
@@ -21,6 +25,7 @@ from __future__ import annotations
 import datetime
 import ipaddress
 import json
+import re
 import uuid
 from typing import TYPE_CHECKING, Any
 
@@ -31,20 +36,32 @@ from tasks.smoke_dataset import SMOKE_BRANCH, SMOKE_KIND
 from tests.compose.conftest import FIXTURE_INFRAHUB_PORT, PROJECT_PREFIX
 from tests.compose.lifecycle import (
     FIXTURE_OVERRIDE,
+    HEALTH_CHECK_SECONDS,
+    RECORDED,
+    SETUP_LINES,
     SMOKE_CREDENTIAL,
     Deployment,
     api_client,
     await_phase,
+    bring_up,
     canary,
     container_reachable_host,
     docker,
     idempotency,
+    inspect,
+    moment,
     operator_environment,
+    probe_json,
     register,
+    setup_lines,
     smoke_configuration,
+    start_log,
+    started_at,
     wait_for,
+    wait_until_healthy,
     worker_state,
 )
+from tests.compose.redaction import SECRETS
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -78,7 +95,26 @@ CA_MOUNT = "/etc/infrahub-sync/ca"
 PROBED_ADAPTERS = ("infrahub", "rest_api")
 CHECK_PATH = "infrahub-sync/.infrahub-sync/bootstrap-check/"
 # Not the other lifecycle modules' ports, so the modules can share a session.
-API_PORTS = {"path": 8071, "virtual": 8072, "proxy": 8073, "tls": 8074, "untrusted": 8076}
+API_PORTS = {
+    "path": 8071,
+    "virtual": 8072,
+    "proxy": 8073,
+    "tls": 8074,
+    "untrusted": 8076,
+    "stopped-service": 8082,
+    "refused-key": 8083,
+}
+# SC-005: how soon after the start of the process its log names the refused key.
+REFUSED_KEY_SECONDS = 15
+
+# The number of bootstrap records. A setup that failed early has not created the table.
+RECORDS = """
+import json, os, psycopg
+with psycopg.connect(os.environ["INFRAHUB_SYNC_DATABASE_URL"]) as connection:
+    table = connection.execute("SELECT to_regclass('bootstrap_record')").fetchone()[0]
+    records = connection.execute("SELECT count(*) FROM bootstrap_record").fetchone()[0] if table else 0
+print(json.dumps(records))
+"""
 
 # Forwards every request to Silo unchanged, and answers a second create-only write of one
 # key itself with 200, the way a store that ignores the condition does.
@@ -425,14 +461,17 @@ def external_deployment(  # noqa: PLR0913 -- one deployment is named by each of 
     canaries: dict[str, str],
     trust_ca: bool = True,
     destination: str | None = None,
+    kind: str | None = None,
 ) -> Deployment:
     """Write the `.env` of a deployment that uses the external store, and return it, not started.
 
     For a TLS store, `trust_ca` names the test CA directory in `.env`; off, the deployment runs
-    without it. `destination` replaces the Infrahub fixture's plain HTTP address.
+    without it. `destination` replaces the Infrahub fixture's plain HTTP address. `kind` names the
+    port in `API_PORTS`; without it, the store and the addressing style choose the port.
     """
-    tls_kind = "tls" if trust_ca else "untrusted"
-    kind = tls_kind if store.tls is not None else (style if endpoint_host == STORE_DOMAIN else "proxy")
+    if kind is None:
+        tls_kind = "tls" if trust_ca else "untrusted"
+        kind = tls_kind if store.tls is not None else (style if endpoint_host == STORE_DOMAIN else "proxy")
     port = API_PORTS[kind]
     environment_file = operator_environment(
         directory,
@@ -560,6 +599,179 @@ def test_a_store_that_accepts_a_second_create_only_write_stops_bootstrap(
         # Docker restarts the Sync API, and each start writes a check key with a name of its own and
         # deletes it. A key that a start left would stay in every later listing.
         wait_for("the bucket holding no check key", lambda: not check_keys(external_store), timeout=120)
+    finally:
+        deployment.down(volumes=True)
+
+
+# ---------------------------------------------------------------------------
+# A start without one of its services, and with a refused key (spec 041, SC-004 and SC-005)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def own_store(sync_image: str, canaries: dict[str, str]) -> Iterator[ExternalStore]:
+    """A store that a test can stop. Its data is in memory, so a stop deletes the bucket of every deployment on it."""
+    store = ExternalStore(image=sync_image, secret_key=canaries["object_store"])
+    try:
+        store.start()
+        yield store
+    finally:
+        store.stop()
+
+
+@pytest.fixture
+def never_set_up(
+    own_store: ExternalStore, sync_image: str, canaries: dict[str, str], tmp_path: Path
+) -> Iterator[Deployment]:
+    """One empty deployment on that store whose Sync API never started: PostgreSQL and Prefect run."""
+    deployment = external_deployment(
+        tmp_path,
+        style="path",
+        endpoint_host=STORE_DOMAIN,
+        store=own_store,
+        image=sync_image,
+        canaries=canaries,
+        kind="stopped-service",
+    )
+    try:
+        bring_up(deployment, "prefect-server")
+        yield deployment
+    finally:
+        deployment.down(volumes=True)
+
+
+def refusals(log: str) -> list[str]:
+    """Return each failure family that the log reports, in order."""
+    return re.findall(r"refused: (\S+)", log)
+
+
+def run_one_start(deployment: Deployment) -> tuple[int, float, str]:
+    """Run one start of the Sync API in a one-off container, and return its exit status, its seconds and its log.
+
+    Compose gives a one-off container no restart policy, so the container ends with its first process.
+    """
+    launched = deployment.compose(["run", "--detach", "--no-deps", "--quiet-pull", "sync-api"])
+    assert launched.returncode == 0, launched.stderr
+    container = launched.stdout.split()[-1]
+    try:
+        wait_for(
+            "the one-off Sync API ending by itself",
+            lambda: inspect(container)["State"]["Status"] == "exited",
+            timeout=HEALTH_CHECK_SECONDS,
+        )
+        state = inspect(container)["State"]
+        seconds = (moment(state["FinishedAt"]) - moment(state["StartedAt"])).total_seconds()
+        return state["ExitCode"], seconds, start_log(container)
+    finally:
+        docker(["rm", "--force", "--volumes", container])
+
+
+@pytest.mark.parametrize(
+    ("service", "family", "completed_steps"),
+    [
+        pytest.param("postgres", "product-store-unavailable", 0, id="postgresql"),
+        # The two steps of the object store come before the one of the work pool.
+        pytest.param("prefect-server", "work-pool-unavailable", 2, id="prefect"),
+        pytest.param("external-store", "object-store-unavailable", 0, id="object-store"),
+    ],
+)
+def test_a_start_names_the_stopped_service_and_the_next_one_completes_the_setup(  # noqa: PLR0913, PLR0917 -- pytest injects each by name
+    never_set_up: Deployment,
+    own_store: ExternalStore,
+    capsys: pytest.CaptureFixture[str],
+    service: str,
+    family: str,
+    completed_steps: int,
+) -> None:
+    """SC-004: the process ends by itself with the failure family of the service, and writes no record.
+
+    The log holds the steps that come before the first use of the stopped service and no other failure
+    family, and the start of this one service is enough for the next setup. So no other service failed.
+    """
+    stopped = own_store.containers[0] if service == "external-store" else never_set_up.container(service)
+    assert docker(["stop", stopped]).returncode == 0
+
+    status, seconds, log = run_one_start(never_set_up)
+
+    assert status == 1, log
+    assert refusals(log) == [family], log
+    assert setup_lines(log) == list(SETUP_LINES[:completed_steps]), log
+    assert seconds < HEALTH_CHECK_SECONDS
+    with capsys.disabled():
+        print(f"\n{service} stopped: the start ended after {seconds:.1f} s with {family}")  # noqa: T201 - the measured time of SC-004
+
+    assert docker(["start", stopped]).returncode == 0
+    if service == "external-store":
+        ready = ["exec", stopped, "silo", "healthcheck", "ready"]
+        wait_for("the external store answering", lambda: docker(ready).returncode == 0, timeout=120)
+    else:
+        wait_until_healthy(stopped)
+    assert probe_json(never_set_up, RECORDS) == 0
+
+    bring_up(never_set_up, "sync-api")
+
+    log = bootstrap_log(never_set_up)
+    assert log.count(RECORDED) == 1, log
+    assert setup_lines(log) == list(SETUP_LINES), log
+    assert refusals(log) == [], log
+    assert probe_json(never_set_up, RECORDS) == 1
+
+
+def test_a_refused_store_key_is_named_within_15_seconds_and_shown_nowhere(
+    external_store: ExternalStore,
+    sync_image: str,
+    canaries: dict[str, str],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """SC-005: `docker compose up -d --wait` fails, and the log names the refusal and holds no key.
+
+    Every stream that this test keeps is redacted when it is read, so the search for the key uses the
+    raw text, and reports only names.
+    """
+    refused_key = canary("refused-object-store")
+    deployment = external_deployment(
+        tmp_path,
+        style="path",
+        endpoint_host=STORE_DOMAIN,
+        store=external_store,
+        image=sync_image,
+        canaries=canaries | {"object_store": refused_key},
+        kind="refused-key",
+    )
+    try:
+        launched = deployment.up()
+        assert launched.returncode != 0, launched.output
+
+        container = deployment.container("sync-api")
+        # Docker starts the refused process again. The first refusal after the start that Docker reports is
+        # the one of that start, or of a later start when that one named no family, which adds to the time.
+        start = started_at(container)
+
+        def refused() -> str | None:
+            lines = docker(["logs", "--timestamps", "--since", start, container]).output.splitlines()
+            return next((line for line in lines if "refused: object-store-access-refused" in line), None)
+
+        refusal = str(wait_for("the setup reporting the refused key", refused, timeout=120))
+        seconds = (moment(refusal.split(maxsplit=1)[0]) - moment(start)).total_seconds()
+        with capsys.disabled():
+            print(f"\nrefused key: named {seconds:.1f} s after the start of the process")  # noqa: T201 - the measured time of SC-005
+        assert 0 < seconds <= REFUSED_KEY_SECONDS
+        assert set(refusals(bootstrap_log(deployment))) == {"object-store-access-refused"}
+
+        given = {
+            name: identifier
+            for name, identifier in deployment.containers().items()
+            if refused_key in docker(["inspect", identifier]).unredacted()
+        }
+        assert sorted(given) == ["sync-api", "sync-worker"], "other services than expected hold the key"
+        # The worker waits for a healthy Sync API, so it never started and its log is empty.
+        assert inspect(given["sync-worker"])["State"]["Status"] == "created"
+        streams = {name: docker(["logs", identifier]).unredacted() for name, identifier in given.items()}
+        streams["docker compose up"] = launched.unredacted()
+        secrets = canaries | {"the refused key": refused_key}
+        shown = {name: SECRETS.leaked(raw, secrets) for name, raw in streams.items()}
+        assert shown == {"sync-api": [], "sync-worker": [], "docker compose up": []}
     finally:
         deployment.down(volumes=True)
 
