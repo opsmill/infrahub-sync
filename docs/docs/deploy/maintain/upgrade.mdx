@@ -170,6 +170,10 @@ nothing. Its log names both versions:
 refusing to start: the bootstrap record names Sync version <later version>, which is later than the installed Sync version <earlier version>. To set up the deployment for the installed version, run `python -m infrahub_sync.service.bootstrap`.
 ```
 
+The last alpha release does not refuse to start. Its `docker-compose.yml` runs the setup in a separate container
+at each `docker compose up`, before `sync-api` starts, and that setup replaces the bootstrap record, whatever
+version it names. The steps below apply to that release too.
+
 To set up the installation for the earlier release:
 
 1. Follow [Before you upgrade](#before-you-upgrade), so that no run is executing.
