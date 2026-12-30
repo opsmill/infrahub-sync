@@ -1,0 +1,19 @@
+tests/service/test_schedule_prefect.py
+  s_5bf492f491c7ad::t_c610cb2e396371 1246-1267
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "85e472dd92569cd652c6fda84bc6988b5c04dbdd",
+  "prompts": {},
+  "sessions": {
+    "s_5bf492f491c7ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a919adc9-ec08-4a63-bc14-6111033c03d0",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
