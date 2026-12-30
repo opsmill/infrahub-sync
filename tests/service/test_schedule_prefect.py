@@ -1243,6 +1243,28 @@ async def test_each_caller_that_waited_reports_the_failure_of_the_shared_match(
     assert matches.number == 2
 
 
+async def test_the_callers_that_share_a_match_do_not_report_the_failure_of_the_match_before_it(
+    api: ScheduleApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    schedule_ids = _several_schedules(api, 2)
+    api.orchestration.unavailable = True
+    assert await api.schedules._matched() is False
+    api.orchestration.unavailable = False
+    matches = _Matches(monkeypatch, held=(1,))
+    running = asyncio.create_task(api.schedules._matched())
+    await matches.reached(1)
+    requests = await _pauses(api, schedule_ids)
+
+    matches.release(1)
+    answers = await asyncio.wait_for(asyncio.gather(*requests, return_exceptions=True), MATCH_TIME_LIMIT)
+
+    assert [answer if isinstance(answer, BaseException) else answer[0] for answer in answers] == [200, 200]
+    assert [api.stored(schedule_id).prefect_synced for schedule_id in schedule_ids] == [True, True]
+    assert await running is True
+    # The match that was held, and the one that both requests share.
+    assert matches.number == 2
+
+
 async def test_a_shared_match_that_is_cancelled_is_the_match_of_no_caller(
     api: ScheduleApi, monkeypatch: pytest.MonkeyPatch
 ) -> None:
