@@ -449,3 +449,25 @@ def test_non_prefix_kind_keeps_entry_and_source_order() -> None:
     expected = [row["name"] for resource in ["networkview", "extensibleattributedef"] for row in fake.rows[resource]]
     adapter.load()
     assert [row.get_unique_id() for row in adapter.get_all("Namespace")] == expected
+
+
+def test_renamed_network_view_keeps_native_peer_resolution(monkeypatch: pytest.MonkeyPatch) -> None:
+    namespace = mapping("networkview", kind="Namespace")
+    namespace["transforms"] = [{"field": "network_view", "expression": "{{ (name ~ '-namespace') | tojson }}"}]
+    namespace["fields"][0]["mapping"] = "network_view"
+    prefix = mapping("network")
+    prefix["fields"][0]["reference"] = "Namespace"
+    adapter = source(config([namespace, prefix]))
+    rows = {
+        "networkview": [{"_ref": f"networkview/{index}", "name": f"view-{index}"} for index in (1, 2)],
+        "network": [
+            {"_ref": f"network/{index}", "network_view": f"view-{index}", "network": "10.0.0.0/24"} for index in (1, 2)
+        ],
+    }
+    monkeypatch.setattr(adapter.client, "read", lambda resource, *_args: rows[resource])
+    adapter.load()
+    assert {row.get_unique_id() for row in adapter.get_all("Namespace")} == {"view-1-namespace", "view-2-namespace"}
+    assert {row.get_unique_id() for row in adapter.get_all("Prefix")} == {
+        "view-1-namespace__10.0.0.0/24",
+        "view-2-namespace__10.0.0.0/24",
+    }

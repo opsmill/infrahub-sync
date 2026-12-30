@@ -46,7 +46,32 @@ address identifier, so overlapping CIDRs in different views stay distinct.
 The example sets an explicit `order` with prefixes before ranges and addresses
 because IPAM containment is not represented by every mapped `reference`.
 Infrahub assigns parents during creation, so adding broader prefixes before their
-descendants avoids repeatedly moving existing nodes.
+descendants can avoid repeatedly moving existing nodes. The adapter gives Infrahub
+the shortest prefixes first, but the destination sends several requests at the
+same time by default. A narrower prefix can therefore still be created before a
+broader one. Setting `write_concurrency: 1` on the Infrahub destination keeps that
+order, including with the default batch size, and makes the sync slower.
+
+To give a network view a different namespace name, transform it into a field
+named `network_view` on the namespace entry and map the namespace's `name` to
+that output:
+
+```yaml
+schema_mapping:
+  - name: IpamNamespace
+    mapping: networkview
+    identifiers: [name]
+    transforms:
+      - field: network_view
+        expression: "{{ (name ~ '-namespace') | tojson }}"
+    fields:
+      - name: name
+        mapping: network_view
+```
+
+Prefix and address entries still map their raw `network_view` through
+`reference: IpamNamespace`. References resolve by the original view name and
+return the transformed namespace identifier, keeping views separate.
 
 Store the URL, username and password in environment variables or your secret
 manager. The settings contain variable names, never credential values:
@@ -158,6 +183,10 @@ their JSON types, including integers and lists. List-valued, DATE and URL EAs ar
 supported as raw data but have no populated capture coverage in the current
 fixture set. Missing optional fields map to null; selected empty EAs remain `{}`.
 
+A misspelled EA name can produce empty values without an error. Synchronizing
+those values can replace existing destination attributes with null. Check `diff`
+before `sync`, especially after changing EA names or mappings.
+
 For literal dots in EA names, use a bracket-based Jinja transform, then map its
 output. Give absent optional values an explicit default. Dynamic expressions
 whose inputs cannot be inferred require `extra_fields`:
@@ -242,8 +271,13 @@ on a timeout, and never automatically logs in again. HTTP 401 or 403 stops the
 run immediately, avoiding repeated attempts that might lock the account. Cookies
 are held only in memory.
 
+Basic credentials must be encodable as Latin-1, as required by the HTTP client.
+An unencodable username or password stops in the constructor with the environment
+variable name and no credential value. Redirects are never followed.
+
 Paging uses `_page_id` alone on continuation. A rejected, expired or repeated
 token stops the extraction; partial rows are never accepted as a completed read.
+Repeated row references also stop immediately, even when the page token changes.
 The invalid-token response can echo its token, so arbitrary response text and raw
 URLs are excluded from errors and logs.
 
@@ -252,6 +286,10 @@ connections share a budget of five retries per request. TLS failures and other
 4xx responses are not retried. `Retry-After` seconds or dates are honored up to
 300 seconds; longer waits stop the run. Without a usable header, exponential
 backoff with jitter is capped at 60 seconds.
+
+Connections cut during a response body use the same retry budget after login;
+they never cause the login request to be retried. Invalid content encoding stops
+with a sanitized error, without including the response body.
 
 An empty result stops unless that entry has `allow_empty: true`, even when another
 entry of the same kind has rows. Malformed responses, failed pages and broken
@@ -266,6 +304,9 @@ normal `generate` reads the schema from a running Infrahub. Verify the
 destination URL and branch before you run `sync`. The example's README explains
 the distinction and the command that regenerates the models.
 
+The example stores range endpoints as `Text`. This lets the SDK return strings
+that match the generated range identifiers on destination reread.
+
 The automated round trip loads the shipped configuration and generated models,
 reads shortened captures, writes only to an in-memory destination, and checks
 that the second diff is empty. Source records removed upstream remain in Infrahub
@@ -276,5 +317,6 @@ because its current destination model does not delete them.
 - Every run is a full extraction of its configured source scope.
 - EA definitions are collection reads; reading one by `_ref` was rejected in the captured contract.
 - Container roots are detected locally; a server filter `network_container=/` is rejected.
+- It is not known whether WAPI returns the same page when a page token is sent again after a dropped connection. A repeated page stops the run, but a skipped page is not detected.
 - Other WAPI versions, expiry-specific responses and naturally observed throttling need additional validation.
 - Ranges and extensible attribute definitions are tested with captured responses, not with a live synchronization.

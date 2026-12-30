@@ -234,10 +234,46 @@ def test_retry_after_short_value_is_honored(
 
 def test_repeated_ticket_stops(client: InfobloxClient) -> None:
     data = {"status": 200, "headers": {}, "body": {"result": [{"_ref": "fixture-ref"}], "next_page_id": "loop-secret"}}
-    cast("FakeSession", client.session).queued = [response(data), response(data)]
-    with pytest.raises(InfobloxError, match="repeated") as error:
+    later = {**data, "body": {"result": [{"_ref": "different-ref"}], "next_page_id": "loop-secret"}}
+    cast("FakeSession", client.session).queued = [response(data), response(later)]
+    with pytest.raises(InfobloxError, match="repeated paging token") as error:
         client.read("network", {"network"}, {}, "Prefix/network")
     assert "loop-secret" not in str(error.value)
+
+
+@pytest.mark.parametrize("same_page", [False, True])
+def test_repeated_row_stops_before_another_request(client: InfobloxClient, *, same_page: bool) -> None:
+    row = {"_ref": "private-reference", "name": "view-1"}
+    pages = [
+        {"result": [row], "next_page_id": "private-ticket-1"},
+        {"result": [row], "next_page_id": "private-ticket-2"},
+        {"result": []},
+    ]
+    if same_page:
+        pages[0]["result"] = [row, row]
+    fake = cast("FakeSession", client.session)
+    fake.queued = [response({"status": 200, "headers": {}, "body": page}) for page in pages]
+    with pytest.raises(InfobloxError, match=r"Namespace.*networkview.*repeated row") as error:
+        client.read("networkview", {"name"}, {}, "Namespace")
+    assert len(fake.calls) == (1 if same_page else 2)
+    assert "private-reference" not in str(error.value)
+    assert "private-ticket" not in str(error.value)
+
+
+@pytest.mark.usefixtures("client")
+@pytest.mark.parametrize("name", ["INFOBLOX_USERNAME", "INFOBLOX_PASSWORD"])
+def test_unencodable_credentials_fail_before_session(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    import traceback
+
+    monkeypatch.setenv(name, "private-\u2603-value")
+    factory = Mock()
+    monkeypatch.setattr("infrahub_sync.adapters.infobloxsync_client.requests.Session", factory)
+    with pytest.raises(InfobloxError, match=name) as error:
+        InfobloxClient(InfobloxSettings())
+    visible = "".join(traceback.format_exception(error.value))
+    assert "private-" not in visible
+    assert "\u2603" not in visible
+    factory.assert_not_called()
 
 
 def test_long_retry_reports_safe_reset(client: InfobloxClient) -> None:

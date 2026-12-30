@@ -113,6 +113,16 @@ def _environment(name: str) -> str:
     return value
 
 
+def _credential(name: str) -> str:
+    value = _environment(name)
+    try:
+        value.encode("latin-1")
+    except UnicodeEncodeError:
+        msg = f"Infoblox: environment variable {name} must be Latin-1 encodable for Basic authentication"
+        raise InfobloxError(msg) from None
+    return value
+
+
 def _retry_after(value: str | None) -> float | None:
     if value is None:
         return None
@@ -179,7 +189,7 @@ class InfobloxClient:
             msg = "Infoblox: URL environment variable must contain an HTTPS origin"
             raise InfobloxError(msg)
         self._base = origin.rstrip("/") + f"/wapi/v{options.wapi_version}"
-        self._credentials = (_environment(options.username_env), _environment(options.password_env))
+        self._credentials = (_credential(options.username_env), _credential(options.password_env))
         self.verify = options.verify_ssl
         context = None
         if options.ca_file:
@@ -233,10 +243,11 @@ class InfobloxClient:
                     allow_redirects=False,
                     headers={"Accept": "application/json"},
                 )
-            except requests.exceptions.SSLError:
-                msg = f"Infoblox: {context}: TLS failure during {'initial ' if initial else ''}read"
+            except (requests.exceptions.SSLError, requests.exceptions.ContentDecodingError) as exc:
+                reason = "TLS" if isinstance(exc, requests.exceptions.SSLError) else "content decoding"
+                msg = f"Infoblox: {context}: {reason} failure during {'initial ' if initial else ''}read"
                 raise InfobloxError(msg) from None
-            except (requests.ConnectionError, requests.Timeout):
+            except (requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError):
                 if initial or attempt == 5:
                     msg = f"Infoblox: {context}: {'initial ' if initial else ''}connection/timeout failure"
                     raise InfobloxError(msg) from None
@@ -281,6 +292,7 @@ class InfobloxClient:
         }
         records: list[dict[str, Any]] = []
         seen: set[str] = set()
+        seen_refs: set[str] = set()
         page = 0
         started = time.monotonic()
         while True:
@@ -299,6 +311,11 @@ class InfobloxClient:
             ):
                 msg = f"Infoblox: {entry}: invalid row identity"
                 raise InfobloxError(msg)
+            for row in rows:
+                if row["_ref"] in seen_refs:
+                    msg = f"Infoblox: {entry} ({resource}): repeated row identity"
+                    raise InfobloxError(msg)
+                seen_refs.add(row["_ref"])
             records.extend(rows)
             page += 1
             logger.info("Infoblox page", entry=entry, resource=resource, page=page, rows=len(rows))

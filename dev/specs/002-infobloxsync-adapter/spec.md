@@ -187,8 +187,15 @@ prefix, so broader prefixes first reduce repeated reconciliation work. The
 shipped example explicitly places `IpamPrefix` before `IpamRange` and
 `IpamIPAddress`, because computed containment need not appear as a mapped
 `reference` edge. The default DiffSync store/differ/syncer preserve source
-insertion order, and Potenda delegates to that write path; regression tests
-observe destination creates through both engines.
+insertion order, and Potenda delegates to that write path. This gives Infrahub
+the shortest prefixes first, but the destination sends several requests at the
+same time by default. A narrower prefix can still be created before a broader
+one. `write_concurrency: 1` on the Infrahub destination preserves the order with
+the default batch size by waiting for each request before sending the next;
+this makes the sync slower. The shipped example keeps the default write settings.
+The live run used those defaults without a timeout; the cost of serial writes
+has not been measured. Tests cover publication through both engines and actual
+write-queue execution with concurrency one across default-sized batches.
 
 ### EA relationships and destination-only peers
 
@@ -257,7 +264,7 @@ schema_mapping:
 
 This is the fixed-address portion of the shipped example, not a standalone runnable project. `/32` is an explicit host-mask policy, not the prefix length inferred from the reported source network. Keep raw `ipv4addr` and raw network CIDR for provenance/peer resolution; select `ipv4addr` as the transform dependency, never the derived `address` field. Source identifiers and values use the final string including `/32`, consistent with the existing Infrahub adapter's string conversion of SDK `IPv4Interface` values in [infrahub.py](../../../infrahub_sync/adapters/infrahub.py). If an operator chooses another mask policy, both source and returned destination values must canonicalize identically.
 
-The mandatory shipped-config test loads the real generated models once per kind, exercises **both** prefix entries, validates their combined identifiers and view-scoped peers, syncs to an in-memory destination, and asserts an empty second diff including `/32` address identifiers. Add a destination-conversion check using an SDK-style `IPv4Interface` value, so a bare-address versus `/32` mismatch cannot be hidden by an in-memory copy. Additional tests cover repeated identical name/mapping pairs with different filters and entry options, overlapping entry results, equal CIDRs in different views, and typed lookup into a mixed prefix kind. No adapter-specific parent-tree test remains in v1. A later authorized live validation must also confirm the second diff after destination reread; live validation has not been performed.
+The mandatory shipped-config test loads the real generated models once per kind, exercises **both** prefix entries, validates their combined identifiers and view-scoped peers, syncs to an in-memory destination, and asserts an empty second diff including `/32` address identifiers. Destination reread tests build real SDK nodes from the shipped schema expanded by the offline materializer and load every example kind through the real Infrahub adapter and generated destination models. Range endpoints use `Text`: the SDK returns strings, matching generated identifiers, whereas `IPAddress` returns `IPv4Address` objects that the current core conversion does not stringify. Prefix and address tests cover actual SDK network/interface conversion as well. Additional tests cover repeated identical name/mapping pairs with different filters and entry options, overlapping entry results, equal CIDRs in different views, transformed namespace names and typed lookup into a mixed prefix kind. No adapter-specific parent-tree test remains in v1. The earlier live validation used a separate configuration at `a3a5513d`, before the current fixes; the shipped example and the fixes have not been validated live.
 
 ## Design decisions
 
@@ -308,7 +315,7 @@ This is the single numbered requirements table for the final audit. `E1`–`E6` 
 | FR-001 | Register built-in `infobloxsync` with one adapter and one model following the main mixin contract; forward constructor args including storage, retain full-read cursor tier NONE and carry string `local_id`. | Scope; main adapter contract | Module import, loader discovery, storage forwarding and cursor tests | Met | Module import, test_default_cursor_and_storage; mixins, forwarded storage and NONE tier. |
 | FR-002 | Support only the six named IPv4 IPAM collections; reject destination use and all out-of-scope mappings before requests. Model create/update/delete raise `NotImplementedError`; all transport operations are GET. | Scope; All E; adapter guidelines | Source-only and endpoint allowlist tests | Met | test_invalid_configuration and test_read_only_model_methods; allowlisted GET-only transport. |
 | FR-003 | Resolve URL, username and password exclusively through validated environment-variable-name settings; missing/empty values fail before any request and never appear in validation errors. | Scope; configuration contract | Environment and literal-setting rejection tests | Met | test_missing_environment; settings_from rejects literal/unknown options without showing values. |
-| FR-004 | Validate HTTPS origin and dotted WAPI version; prevent credentials, path/query injection, off-origin redirects and changes of version during a session. | Design; All E paths | Malformed URL/version and redirect tests | Met | test_invalid_origins_before_session; fixed version path and allow_redirects=False. |
+| FR-004 | Validate HTTPS origin and dotted WAPI version; prevent credentials, path/query injection, off-origin redirects and changes of version during a session. | Design; All E paths | Malformed URL/version and redirect tests | Met | test_invalid_origins_before_session and test_redirect_is_not_followed_or_reauthenticated; fixed version path. |
 | FR-005 | Validate strict boolean TLS setting, optional readable/loadable CA bundle and their compatibility; verify using operating-system trust via ssl.create_default_context() by default and never retry TLS failures. | Scope; retry rule | TLS/CA and zero-request invalid-setting tests | Met | test_verified_transport_uses_selected_trust_store verifies the operating-system SSLContext and CA-file replacement; invalid-CA and TLS-retry tests also pass. |
 | FR-006 | Validate page size 1–1000 and finite positive timeout with defaults 1000/30; reject boolean numeric inputs. | Design; configuration contract | Boundary parametrization before first request | Met | test_invalid_settings exercises strict bounds, booleans and nonfinite timeouts. |
 | FR-007 | Validate `resources` by canonical entry key under FR-049, reject unknown/ambiguous/misplaced options at every level, and create no network side effects in the constructor. | Settings rule extended by reviewed repeated-entry contract | Invalid-settings tests assert zero HTTP calls | Met | test_ambiguous_entry_options_rejected and test_invalid_configuration; validation precedes client construction. |
@@ -331,7 +338,7 @@ This is the single numbered requirements table for the final audit. `E1`–`E6` 
 | FR-024 | Read E6 only as a collection; support metadata mappings, null defaults and lists without selecting `extattrs` or dereferencing definition references. | E6 behavior and selected/400/404 captures | Definition extraction and zero-detail-GET assertions | Met | Shipped InfobloxAttribute load reads collection only; fake/capture tests retain 400/404 boundaries. |
 | FR-025 | Use opaque complete `_ref` for every resource's `local_id`; preserve distinction from configured destination identifiers and reject duplicate refs/keys within the combined kind under FR-050. | All E `_ref`; Design; additional duplicate attestation for E2–E5 matching tuples | Per-type identity, labelled duplicate and reordered-page tests | Met | test_overlapping_entries_are_a_collision and test_final_typed_identifier_collisions_name_both_entries. |
 | FR-026 | Expose and validate all matching-key components, including view in every CIDR/range/address key; never assert global CIDR uniqueness or assume other systems reject duplicates. | Scope; E2–E5 named relationships; additional cross-view attestation | Same-CIDR cross-view and duplicate-key guard tests | Met | test_prefix_identifier_must_preserve_view; opaque _ref identifiers remain an explicit alternative. |
-| FR-027 | Resolve view-name references through networkview rows from all entries of the referenced kind and return the matched loaded model's unique ID. | E2–E5 `network_view`; reviewed kind-reference contract | Transformed-view-name and repeated-kind peer tests | Met | Shipped namespace/prefix round trip; kind/type/raw-name index resolves namespace identifiers. |
+| FR-027 | Resolve view-name references through networkview rows from all entries of the referenced kind and return the matched loaded model's unique ID. | E2–E5 `network_view`; kind-reference contract | Transformed-view-name and repeated-kind peer tests | Met | test_renamed_network_view_keeps_native_peer_resolution and shipped namespace/prefix round trip; raw-name index returns transformed namespace identifiers without crossing views. |
 | FR-028 | Resolve an explicitly mapped custom network-to-container reference by raw view plus canonical CIDR, restricted to networkcontainer rows in the referenced kind; slash means no optional peer. Keep container entries' own parent field scalar under D3 and never write computed prefix parents. | E2 observed behavior; E3 root capture; approved D3 | Network-to-container mixed-kind lookup, slash and scalar-parent tests; no container-tree test | Partly met | test_typed_same_kind_peer_from_later_entry; raw slash handling implemented, direct network-root capture still missing. |
 | FR-029 | Resolve range/fixed-address reported networks by view plus canonical CIDR, restricted to network rows across the referenced kind's entries; never select a container, use CIDR alone or infer containment. | E4/E5 selected captures; reviewed mixed-kind contract | Same-CIDR/cross-view/wrong-WAPI-type lookup tests | Met | Shipped range source_network reference resolves only network rows inside the shared prefix kind. |
 | FR-030 | Build kind/type-aware peer indexes once; validate aggregated cross-kind dependencies, explicit kind order and type compatibility before requests, handling valid self-kind references under FR-052. Do not fetch omitted peers from external systems. | Scope; Design; main dependency graph | Kind-order, wrong-type and lookup-scaling tests | Met | _validate_order and _validate_fields aggregate dependency/type checks; one index build per kind. |
@@ -361,8 +368,13 @@ This is the single numbered requirements table for the final audit. `E1`–`E6` 
 | FR-055 | Permit a single destination-only declaration without mapping, with explicit identifiers and their fields; exclude it from WAPI and resources options, retain generated models and dependency order, and defer its peer resolution to the destination. Document warnings and preserve existing records under the default diff flags. | Generator, dependency graph, Infrahub destination loader and default diff flags | Destination-only validation and shipped round trip using the real destination loader | Met | test_invalid_destination_only_declaration, test_ea_peer_unique_id, test_source_mapped_empty_peer_kind_does_not_become_destination_only and test_shipped_config_second_diff_is_empty. |
 | FR-056 | Treat absent/null/empty relationship inputs as no peer only on optional fields; otherwise fail with entry and field names, after applying transform defaults. | Model requiredness and identifier contract | Optional, required, identifier and transform-default tests | Met | test_absent_ea_peer_is_optional_or_named_error, test_absent_ea_identifier_names_entry_and_field and test_ea_peer_default_after_transform. |
 | FR-057 | With verification enabled, use ssl.create_default_context() operating-system roots without adding certifi; an explicit CA file replaces those roots. Keep environment-based Requests authentication/proxies disabled and add no dependency. | Python SSL and Requests transport contract | Inspect the actual mounted adapter, pool and certificate verification configuration without a connection | Met | test_verified_transport_uses_selected_trust_store checks both trust sources and prevents certifi augmentation. |
-| FR-058 | For a kind whose entries read network or networkcontainer, publish combined rows in stable ascending raw IPv4 prefix length, preserving source order among equal lengths; keep other kinds unchanged and do not alter kind order or tiers in the adapter. | Infrahub IPAM create reconciliation; default DiffSync/Potenda write ordering | Observe resulting creates through both engines for two mixed-length entries, plus a non-prefix kind | Met | test_prefix_create_order_is_stable_shortest_first covers DiffSync and Potenda creates with cross-entry equal lengths; test_non_prefix_kind_keeps_entry_and_source_order. |
+| FR-058 | For a kind whose entries read network or networkcontainer, publish combined rows in stable ascending raw IPv4 prefix length, preserving source order among equal lengths; keep other kinds unchanged and do not alter kind order or tiers in the adapter. Concurrent destination requests do not guarantee creation order; concurrency one preserves it with default batch size. | Infrahub IPAM create reconciliation; DiffSync/Potenda publication and Infrahub write queue | Observe publication through both engines and actual queued default-sized requests at concurrency one | Met | test_prefix_create_order_is_stable_shortest_first, test_non_prefix_kind_keeps_entry_and_source_order and test_prefix_write_concurrency_one_keeps_order_across_default_batches. |
 | FR-059 | Ship explicit kind order placing ranges and addresses after prefixes, and preserve string EA peer identifiers with a final tojson filter; explain native transform types and IPAM create-order costs. | Example configuration and native Jinja transform contract | Shipped round trip for example-site, None, True and 1411 strings, plus explicit-order assertions | Met | test_shipped_config_second_diff_is_empty verifies all four strings and an empty second diff; example and docs show explicit order and site_key tojson. |
+| FR-060 | Store shipped range endpoints as Text so SDK rereads match generated string identifiers; validate every example kind through real SDK nodes and the real Infrahub destination loader. | Example schema and SDK attribute conversion contract | Parametrized rereads of all six kinds, including prefix, address and range | Met | test_example_sdk_nodes_load_back_into_generated_models failed for IpamRange with IPv4Address values before changing the endpoint kinds to Text. |
+| FR-061 | Treat ChunkedEncodingError as a dropped connection: no initial-auth retry, then the shared five-retry budget; sanitize ContentDecodingError without retrying it. Never include server bytes in either final error. | Requests response-body failure contract | Real loopback HTTP bodies cut mid-chunk, invalid chunk framing, invalid gzip encoding, recovery and mixed status/body exhaustion | Met | test_body_failure_is_sanitized_without_repeating_login, test_cut_body_uses_the_shared_retry_budget and test_cut_body_and_status_share_retry_budget failed before the transport fix. |
+| FR-062 | Reject any repeated _ref within one collection read before another request, including fresh cursor tokens and duplicates inside a page; omit refs and tokens from the error. | Complete-extraction identity contract | Same-page and cross-page repeats with changing tokens | Met | test_repeated_row_stops_before_another_request failed before adding read-local identity tracking. |
+| FR-063 | Validate username and password Latin-1 encoding before creating a session; name only the affected environment variable in an InfobloxError and do not guess another encoding. | Requests Basic authentication contract | Both credential variables with unencodable synthetic input and sanitized traceback assertions | Met | test_unencodable_credentials_fail_before_session failed before constructor validation. |
+| FR-064 | Refuse redirects without following the target or sending another Basic request. | Fixed HTTPS origin and single-login contract | A real loopback HTTP redirect and a subsequent read attempt | Met | test_redirect_is_not_followed_or_reauthenticated passes with redirects disabled and fails when allow_redirects is changed to True. |
 
 ## Capture follow-up and fixture preparation
 
@@ -385,29 +397,29 @@ Acceptance is demonstrated by the single requirements table: all supported mappe
 
 ## Validation and remaining limits
 
-The requirement audit records **52 met and 6 partly met** requirements. Automated
+The requirement audit records **57 met and 6 partly met** requirements. Automated
 validation uses shortened responses from a live WAPI 2.13.9 system and labelled
-fault injections. The suite passes with **719 passed and 9 skipped**; all **106
+fault injections. The suite passes with **740 passed and 9 skipped**; all **127
 Infoblox adapter cases pass without skips**. Integration skips require external
 services and optional SDK skips are unrelated to this adapter.
 
 | Check | Result |
 | --- | --- |
 | `uv sync --extra dev` | Passed; dependencies and lockfile unchanged |
-| `uv run invoke format` | Exit 0; reports the existing MD041 finding below |
-| `uv run invoke lint` and `uv run rumdl check .` | Blocked by existing `.github/copilot-instructions.md:1:1` MD041: first line should be a level 1 heading |
+| `uv run invoke format` | Passed |
+| `uv run rumdl check .` | Passed |
+| `uv run invoke lint` | Markdown and Ruff pass, then Pylint stops on existing findings in files this change does not touch |
 | `uv run ruff format --check .`, `uv run ruff check .`, `uv run ty check .`, `uv run yamllint .` | Passed |
 | `uv run pylint infrahub_sync/` | Existing shared-module and optional-import findings; rating 9.63/10 |
 | Pylint on both Infoblox adapter modules | Passed, 10.00/10; no findings in the new modules |
-| `uv run invoke tests.tests-unit` | Passed: 719 passed, 5 skipped, 4 deselected |
-| `uv run pytest -q -rs` with live-service environment variables unset | Passed: 719 passed, 9 skipped |
-| `uv run pytest -q -rs tests/adapters/test_infobloxsync*.py` | Passed: 106 passed, zero skipped |
+| `uv run pytest -q -rs` with live-service environment variables unset | Passed: 740 passed, 9 skipped |
+| `uv run pytest -q -rs tests/adapters/test_infobloxsync*.py` | Passed: 127 passed, zero skipped |
 | Targeted `rumdl check --no-exclude` on the adapter Markdown/MDX files | Passed |
 | `uv run infrahub-sync --help` and `uv run infrahub-sync list --directory examples/` | Passed |
 | `uv run invoke docs.generate` | Passed |
 | `uv run invoke docs.docusaurus` | Blocked: `pnpm: command not found` |
 | `uv run python examples/infobloxsync_to_infrahub/render_offline.py` | Passed; uses the packaged generator templates |
-| Live `generate`, `diff`, `sync` and second `diff` with a separate project configuration | Passed on 2026-12-29 at `a3a5513d`; the second diff reported no differences |
+| Live `generate`, `diff`, `sync` and second `diff` with a separate project configuration | Passed on 2026-12-29 at `a3a5513d`, before the current fixes; the second diff reported no differences |
 | Live run of the shipped example | Not run |
 | `changelog/+infobloxsync.added.md`, adapter lists and sidebar | Present |
 | `git diff --check` and adapter-only changed-path audit | Passed |
@@ -418,7 +430,16 @@ an explicitly expanded minimal schema and verifies the template/mapping
 contract; it does not validate a deployed schema. No source or destination
 service was contacted during automated validation.
 
-The live run read WAPI 2.13.9 and wrote to Infrahub 1.12.5. It created network
+Real SDK rereads cover every example kind using the shipped schema expanded by
+the offline renderer. Real loopback HTTP tests cover cut bodies, malformed
+chunk framing, invalid content encoding and redirects; none is claimed as a
+vendor capture. Duplicate-row and unencodable-credential tests confirm safe
+early failures. The source publication tests and a real destination write-queue
+test confirm ordering across default-sized batches with `write_concurrency: 1`.
+These additions were validated offline; no new live run was performed.
+
+The live run at `a3a5513d` used a separate configuration before these fixes,
+read WAPI 2.13.9 and wrote to Infrahub 1.12.5. It created network
 views, networks, network containers and fixed addresses without errors. Ranges,
 extensible attribute definitions and the shipped example were not part of it.
 

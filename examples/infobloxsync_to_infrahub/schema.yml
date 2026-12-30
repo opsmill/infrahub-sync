@@ -32,9 +32,9 @@ nodes:
     human_friendly_id: [ip_namespace__name__value, start__value, end__value]
     attributes:
       - name: start
-        kind: IPAddress
+        kind: Text
       - name: end
-        kind: IPAddress
+        kind: Text
     relationships:
       - name: ip_namespace
         peer: IpamNamespace

@@ -32,6 +32,8 @@ and source identifiers agree on reread. Prefix parents are derived by Infrahub;
 `source_parent` retains the raw WAPI CIDR or slash as plain provenance. Range
 `source_network` refers only to WAPI network rows in the shared prefix kind.
 Removed source records remain in Infrahub under its current deletion behavior.
+Range endpoints use `Text` in `schema.yml`, so SDK rereads return strings that
+match the generated model identifiers.
 
 The network entry maps the invented `ExampleSite` extensible attribute to the
 `site` relationship, defaulting to `example-site`. Declare `LocationSite` without
@@ -45,4 +47,8 @@ warns when a peer cannot be resolved; ensure existing site identifiers match.
 
 The explicit kind order loads prefixes before ranges and addresses. Within a
 prefix kind, the adapter publishes shorter prefix lengths first, stably across
-its network and container entries, reducing Infrahub parent reconciliation work.
+its network and container entries. The Infrahub destination sends several
+requests at the same time by default, so a narrower prefix can still be created
+before a broader one. Setting `write_concurrency: 1` on the destination keeps
+that order with the default batch size and makes the sync slower. The example
+keeps the default write settings.
