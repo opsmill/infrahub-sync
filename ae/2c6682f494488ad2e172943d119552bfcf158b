@@ -1,0 +1,26 @@
+dev/specs/041-remove-sync-bootstrap/research.md
+  s_5bf492f491c7ad::t_452b98e20c10bb 207-209
+dev/specs/041-remove-sync-bootstrap/measurements/acceptance.md
+  s_5bf492f491c7ad::t_452b98e20c10bb 76-77
+  s_5bf492f491c7ad::t_ef3e10d9a4e8d7 1-75,78-150
+dev/specs/041-remove-sync-bootstrap/plan.md
+  s_5bf492f491c7ad::t_452b98e20c10bb 93-95,270,283
+dev/specs/041-remove-sync-bootstrap/tasks.md
+  s_5bf492f491c7ad::t_452b98e20c10bb 368-369,375,380,383,386
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ae2c6682f494488ad2e172943d119552bfcf158b",
+  "prompts": {},
+  "sessions": {
+    "s_5bf492f491c7ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a919adc9-ec08-4a63-bc14-6111033c03d0",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
