@@ -78,17 +78,17 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   marker, and why a kind with a problem is read in full, so a warm read reports the problems
   of a full read.
 - [0026 — The Compose deployment takes an external object store, adapter credentials and CA certificates from `.env`](0026-the-compose-deployment-takes-an-external-store-credentials-and-ca-from-env.md)
-  — **partly superseded by 0057** — why the bundled store is scaled to zero to leave it out, why the worker receives a fixed
+  — **partly superseded by 0057, amended by 0077** — why the bundled store is scaled to zero to leave it out, why the worker receives a fixed
   list of credential variables, and why the CA directory is the one read-only shared mount.
 - [0027 — An interrupted apply resumes from its saved position](0027-an-interrupted-apply-resumes-from-its-saved-position.md)
   — **amended by 0056, 0071 and 0075** — why an apply saves a progress marker, why `verify` is admitted on an
   interrupted run and reports each uncertain operation, and why a resume on the same run clears
   `reconciliation_required`. Partly supersedes 0010.
 - [0028 — The bundled object store runs from the Silo image](0028-the-bundled-object-store-runs-from-the-silo-image.md)
-  — why every Sync Compose stack runs the object store from a pinned `pgsty/silo` release, the
+  — **amended by 0077** — why every Sync Compose stack runs the object store from a pinned `pgsty/silo` release, the
   standard variant, and why the volume repair step stays.
 - [0029 — The development stack is one Compose file with profiles, run by one `dev` namespace](0029-the-development-stack-is-one-compose-file-with-profiles.md)
-  — **amended by 0071** — why the preview stack was merged into one file with `sync` and `infrahub` profiles, why the
+  — **amended by 0071 and 0077** — why the preview stack was merged into one file with `sync` and `infrahub` profiles, why the
   tasks read settings from the resolved Compose file, and when the image rebuilds. Its amendment of 2026-12-16 records
   the `demo` preset and the path `development/Dockerfile`.
 - [0030 — The end-to-end test class inherits Infrahub's, and the Prefect pins move together](0030-the-end-to-end-test-class-inherits-infrahubs.md)
@@ -144,7 +144,7 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   — why the `redis` dependency and the `RedisStore` import were removed, and the refusal a
   configured store gets. Supersedes 0008.
 - [0045 — The Kubernetes deployment orders its start with a hashed Job and a bootstrap record](0045-the-kubernetes-deployment-orders-its-start-with-a-hashed-job-and-a-bootstrap-record.md)
-  — why the Helm chart runs the bootstrap as a plain Job named after a hash of its inputs, why the
+  — **amended by 0077** — why the Helm chart runs the bootstrap as a plain Job named after a hash of its inputs, why the
   Sync API and the worker check a bootstrap record when they start instead of waiting in an init
   container, and why an upgrade can start them before the new Job completes.
 - [0046 — Saved plan format 5 records an emptied one-peer relationship](0046-saved-plan-format-5-records-an-emptied-one-peer-relationship.md)
@@ -160,7 +160,7 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   repository paths in an editable install. Its amendment of 2026-12-16 records the file name
   `sync-configuration.yml` and the path `development/Dockerfile`.
 - [0051 — A schedule's cadence is a Prefect schedule, and the worker admits each scheduled start](0051-a-schedule-is-a-prefect-schedule-and-the-worker-admits-each-start.md)
-  — why each Sync schedule is a Prefect schedule matched by slug, why the worker writes the run of
+  — **amended by 0077** — why each Sync schedule is a Prefect schedule matched by slug, why the worker writes the run of
   a scheduled start, how one run for each start is guaranteed, and which starts get no flow run.
 - [0052 — A scheduled write to a branch that Infrahub Sync creates for the run needs no Sync approval](0052-a-scheduled-write-to-a-branch-that-sync-creates-needs-no-approval.md)
   — **amended by 0071** — why branch review replaces the Sync approval with the merge of a proposed change, why a
@@ -275,6 +275,11 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   sent again and how long a group can wait; the private SDK calls; and the reading of constitution principle I
   that the product owner confirmed. Its amendment of 2026-12-23 divides a small write tier between the parallel
   requests. Supersedes 0012; amends 0027 and 0074.
+- [0077 — The Sync API sets up its own deployment when it starts](0077-the-sync-api-sets-up-its-own-deployment-when-it-starts.md)
+  — why no separate container runs the setup, when a start runs it and what the setup hash covers, how one
+  PostgreSQL lock orders the processes, why each call has a time limit and the whole setup has none, why the
+  start ends when a service does not answer, why a later version is refused, and why the bootstrap command
+  stays as the repair command. Supersedes parts of spec 018; amends 0026, 0028, 0029, 0045 and 0051.
 
 ## Related
 

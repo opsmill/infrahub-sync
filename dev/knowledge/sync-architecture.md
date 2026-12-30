@@ -42,8 +42,13 @@ Sync worker ──polls──> Prefect server
 ```
 
 The CLI accesses the Sync API; it does not run adapters or read the worker's filesystem.
-Bootstrap jobs create the databases, artifact bucket, work pool and service deployment
-before the API and worker start. Sync configurations are registered separately.
+On Docker Compose, the short-lived service `db-bootstrap` creates the databases. The Sync API then
+runs the setup before it serves: it creates the artifact bucket, the work pool, the product schema and
+the service deployment, and the worker starts after it
+([ADR 0077](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0077-the-sync-api-sets-up-its-own-deployment-when-it-starts.md)).
+In the Helm chart, a bootstrap Job runs the same setup
+([ADR 0045](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0045-the-kubernetes-deployment-orders-its-start-with-a-hashed-job-and-a-bootstrap-record.md)).
+Sync configurations are registered separately.
 See [Install & configure](../../docs/docs/deploy/install/overview.mdx) for the operating procedure.
 
 ### One registered run
@@ -152,15 +157,18 @@ removes the setting that ADR 0052 also describes.
   until Prefect holds one schedule for each stored schedule, active only while the stored
   schedule is `active`. A schedule that Prefect does not hold as stored keeps `prefect_synced`
   false, and the request answers `503 orchestration-unavailable`. The step runs again on each
-  schedule request, at the start of the API process (`ScheduleService.start`) and in the
-  bootstrap job.
-- **The API process and the worker both check the owner.** At
-  start-up, `ScheduleService.start` stops each active schedule whose owner's account is disabled
+  schedule request, after the start of the API process (`ScheduleService.start`), and at the end of
+  the bootstrap command, after it released the lock of the setup. The API process runs it in the
+  background while it serves, and repeats it 60 seconds after each failure until one attempt
+  succeeds (`_schedule_match_loop` in `service/app.py`).
+- **The API process and the worker both check the owner.** Before each match of its
+  start, `ScheduleService.start` stops each active schedule whose owner's account is disabled
   or deleted (`StoreAccountResolver.principal_of`), and writes the `schedule.stopped` event. An
   administrator can disable or delete an account while the Sync API runs, so `decide_start` reads
   the owner's account in the product store before each start too: a disabled or deleted owner
   creates no run, and the admission stops the schedule with the reason `owner-not-found`. When the stop step of
-  `ScheduleService.start` fails on a store error, it is tried three times, then logged.
+  `ScheduleService.start` fails on a store error, it is tried three times. The attempt then ends
+  without a match, and is repeated as described above.
 - **The worker admits the start.** A flow run that carries `schedule_id` and no `run_id` takes
   the second way into `service_sync_run` (`service/flow.py`). The flow refuses it unless Prefect's
   scheduler created it (`auto_scheduled`). `admit_scheduled_start`
@@ -222,8 +230,12 @@ next start of the schedule. A start that passes while the worker or the Prefect 
 keeps its flow run; when the worker takes it, the admission counts a start up to 5 minutes late
 (`ON_TIME_SECONDS` in `service/schedule_admission.py`) as on time. It runs the most recent start
 that is later than that but within the schedule's late-start duration, with a
-`missed-started-late` event, and records every other late start as missed, with no run. The bootstrap job keeps the Prefect schedules: applying the deployment again does not
-remove schedules that have a slug, so its match step only repairs differences.
+`missed-started-late` event, and records every other late start as missed, with no run.
+
+The setup keeps the Prefect schedules: applying the deployment again does not remove schedules that
+have a slug, so the match that follows only repairs differences. The apply does delete the scheduled
+flow runs of the deployment, so the setup asks Prefect to create them again directly after it. A start
+that is due between the two is missed.
 
 Prefect's scheduler needs SQLAlchemy below 2.1 while the `prefect` pin is 3.8.6; see the traps in
 [Prefect orchestration](orchestration-prefect.md#prefect-specific-traps).

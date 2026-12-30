@@ -1,0 +1,6 @@
+The Docker Compose files no longer have the service `sync-bootstrap`. The Sync API sets up the deployment itself when it starts, before it serves: it creates the product schema, the bucket, the Prefect work pool and the Prefect deployment. What changes when you upgrade:
+
+- The Sync API runs the setup when the deployment is not set up for its version and settings, and none on an ordinary restart. Read the lines of the setup with `docker compose logs sync-api`. The worker starts after `sync-api` is healthy.
+- `docker compose up -d` no longer creates a deleted bucket, work pool or Prefect deployment again, and no longer checks the object store key each time. To repair a deployment, run `docker compose run --rm --no-deps sync-api python -m infrahub_sync.service.bootstrap`, then `docker compose up -d --wait`.
+- The Sync API refuses to start when a later version set up the deployment. Before, an earlier `VERSION` replaced the record of the later one. The section "Return to an earlier release" of the upgrade page gives the steps to set up the installation for an earlier version.
+- The stopped `sync-bootstrap` container of the earlier version stays until you remove it with `docker compose up -d --wait --remove-orphans`, which removes every container of the project whose service is not in your Compose files.

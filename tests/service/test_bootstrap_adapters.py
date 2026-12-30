@@ -1,9 +1,9 @@
 """Bootstrap, the migration and the adapters (spec 031, T221, T271; FR-004, FR-031, FR-032, FR-097, FR-099).
 
-The Sync image carries no adapter, so the bootstrap job reads no list of the image and installs
+The Sync image carries no adapter, so the bootstrap command reads no list of the image and installs
 nothing from the image (T222). The actor of bootstrap stays: it is reserved, no request can act
-as it, and an answer shows it by its name. Each case of the job replaces every provider of the
-job, as the earlier cases of the start rule did.
+as it, and an answer shows it by its name. Each case of the command replaces every provider of the
+command, as the earlier cases of the start rule did.
 
 The Sync API installs the versions that the list of maintained adapters names when bootstrap or the
 migration needs them (T273). The case of the shipped list uses a store of a new deployment, which needs
@@ -98,7 +98,7 @@ def test_the_sync_package_reads_no_list_of_the_image() -> None:
     assert not (package / "adapter_files" / "image.py").exists()
 
 
-# --- The bootstrap job ---------------------------------------------------------------------------
+# --- The bootstrap command -----------------------------------------------------------------------
 
 
 @pytest.fixture(name="api")
@@ -111,7 +111,7 @@ class _Bucket:
 
 
 def _job(api: ScheduleApi, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SetupDatabase:
-    """Replace every provider of the bootstrap job, and return its product database."""
+    """Replace every provider of the bootstrap command, and return its product database."""
 
     async def converge_pool(*_names: str) -> bool:  # noqa: RUF029 - replaces a coroutine function.
         return False

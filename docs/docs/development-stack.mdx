@@ -204,8 +204,9 @@ restart, not a rebuild:
 uv run invoke dev.restart
 ```
 
-`dev.restart` recreates `sync-api` and `sync-worker`, so they import the mounted code again. It does not rebuild the image, and it keeps the data volumes. To check that
-a change is running, read the service logs:
+`dev.restart` recreates `sync-api` and `sync-worker`, so they import the mounted code again. It
+does not rebuild the image, and it keeps the data volumes. To check that a change is running, read
+the service logs:
 
 ```bash
 uv run invoke dev.logs -n sync-api -l 50

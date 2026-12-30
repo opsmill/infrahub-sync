@@ -1,7 +1,7 @@
 # 51. A schedule's cadence is a Prefect schedule, and the worker admits each scheduled start
 
-**Status**: Accepted
-**Date**: 2026-11-18
+**Status**: Accepted; amended by [ADR 0077](0077-the-sync-api-sets-up-its-own-deployment-when-it-starts.md)
+**Date**: 2026-11-18, amended 2026-12-30 (see [Amendment, 2026-12-30](#amendment-2026-12-30-the-schedule-match-runs-in-the-background))
 **Source**: `dev/specs/archive/021-scheduled-runs/research.md` (R1, R2, R10, R13, and the sections
 "Checked since" for R1, R2, R10 and R13)
 
@@ -101,3 +101,22 @@ The worker has no API token. It cannot ask the Sync API to create a run.
   API would need a loop, and the worker cannot call the Sync API because it has no API token.
 - **Remove the Prefect schedules in the bootstrap job and create them again.** Not needed: Prefect
   keeps schedules that have a slug when the deployment is applied again.
+
+## Amendment, 2026-12-30: the schedule match runs in the background
+
+[ADR 0077](0077-the-sync-api-sets-up-its-own-deployment-when-it-starts.md) changes when the step that makes Prefect match the product store runs outside a schedule request:
+
+- **After the start of the API process**, the step runs in the background while the Sync API serves. The Sync
+  API repeats it 60 seconds after each failure, until one attempt succeeds. The check that stops the schedules
+  whose owner is disabled or deleted is part of each attempt. It therefore no longer comes before the first
+  request, and the worker still checks the owner before each start.
+- **At the end of the bootstrap command**, after the setup, the step runs as before. No Compose service runs this
+  command any more. It is the repair command of an operator. When both of its two attempts fail, the command
+  exits with status 1, and the bootstrap record is already written.
+- **The setup does not contain the step.** The setup applies the deployment, which deletes the scheduled flow
+  runs and keeps the schedules that have a slug. It then calls `POST /deployments/{id}/schedule` directly, so
+  Prefect creates the flow runs again.
+
+The statement that no periodic task runs in the API process now has one exception: the repeated step, which ends
+at its first success. Two API processes still need no rule between them. The body above is unchanged; where it says
+that the step runs in the bootstrap job or before the API process serves, this amendment takes precedence.

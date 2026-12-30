@@ -71,8 +71,9 @@ confirms nothing keeps the parameters of earlier releases. The worker passes it 
 `Potenda.apply_plan`, which checks it again against the plan manifest's left-out count and
 raises `LeftOutConfirmationRequiredError` before any write when it is missing. Because the
 deployment's parameter schema must list the parameter, the deployment is applied again
-(`python -m infrahub_sync.service.deploy`, or the Compose `sync-bootstrap` job) before or
-together with the Sync API of the release that sends it.
+before the Sync API of the release that sends it serves. A Sync API started with
+`python -m infrahub_sync.service.serve` does this in its setup, because the bootstrap record
+names an earlier version; `python -m infrahub_sync.service.deploy` applies the deployment alone.
 
 A `sync` stage whose plan leaves out records does not write. After the plan checkpoint,
 `service_sync_run` commits the stage as phase `planned`, outcome `left-out-review-required`,
@@ -381,17 +382,25 @@ parameter therefore never reaches the flow body.
   `prefect-client` install into the same `prefect/` directory, so `uv.lock` must resolve them
   to one version; `tests/test_release_pin.py` fails when they differ. See
   [ADR 0030](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0030-the-end-to-end-test-class-inherits-infrahubs.md).
-- **Importing Prefect configures the root logger.** In the service processes
-  (`sync-bootstrap`, `sync-api`, `sync-worker`), Prefect is imported before `main` runs, so a
+- **Importing Prefect configures the root logger.** The import of `prefect.workers.process`, for
+  its `ProcessWorker`, adds Prefect's console handler to the root logger. In each service process
+  (`sync-api`, `sync-worker` and the bootstrap command), this import comes before `main` runs, so a
   later `logging.basicConfig` does nothing and the inherited level drops INFO lines.
   `configure_service_logging` in `infrahub_sync/log.py` sets the `infrahub_sync` logger to
   INFO for that reason, and adds a standard-error handler when no handler would print the
-  package's lines (the Sync API process configures none before uvicorn starts). Each service
-  process calls it at start: `sync-bootstrap` calls it directly, and `sync-api` and
-  `sync-worker` call it through `install_custom_ca_bundle`. The modules log with
+  package's lines. The bootstrap command calls it directly, and `sync-worker` calls it through
+  `install_custom_ca_bundle`. The modules log with
   `structlog`, and `configure_structlog` in the same file delivers each event through
   the standard `logging` module, so the handlers that Prefect configures, the log bridge
-  and pytest's `caplog` receive every line.
+  and pytest's `caplog` receive every line. The Sync API process is the exception, described next.
+- **The Sync API prints its lines through a handler of its own.** `service/serve.py` imports the
+  setup, and so the `ProcessWorker`, whose root handler would print the lines of Infrahub Sync in
+  Prefect's format. `build_process_service` therefore first calls
+  `configure_service_logging(own_handler=True)`: the `infrahub_sync` logger gets its own handler and
+  passes no line to the root logger. This keeps
+  [the documented format](../../docs/docs/deploy/observe/logs.mdx#format-of-the-lines-of-infrahub-sync).
+  Without the propagation, pytest's `caplog` receives no line, so a fixture of `tests/conftest.py`
+  restores it after each test.
 - **SQLAlchemy is held below 2.1 while the `prefect` pin is 3.8.6.** With SQLAlchemy 2.1, the
   Prefect 3.8.6 scheduler service fails at each loop in `_insert_scheduled_flow_runs` with
   `InvalidRequestError: Can't evaluate bulk DML statement`, so no deployment schedule creates a

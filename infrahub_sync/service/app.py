@@ -500,8 +500,8 @@ def _principal_resolver(
         if resolution.principal is not None and resolution.principal.actor in RESERVED_ACTORS:
             # A reserved actor is never a request's actor, whatever resolver is configured: only the
             # liveness reconciler acts as the actor of the automatic check and resume (spec 030,
-            # research R5), and only the bootstrap job as the actor that registers the adapter
-            # files of the image (spec 031).
+            # research R5), and only a start of the Sync API as the actor that installs the listed
+            # adapter versions (spec 031).
             service.record_authentication_refusal(request.scope["route"].path, "reserved-actor")
             raise ServiceAPIError(401, "unauthenticated", "a valid bearer token is required")
         if resolution.principal is not None:

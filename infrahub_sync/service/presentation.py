@@ -5,8 +5,8 @@ passes through `AccountNameMiddleware`, which shows the account name where a rec
 identifier. A route therefore needs no step of its own, and an answer replayed from a stored
 receipt is presented like an answer that was just built. A reserved actor is no account, and is
 shown by its own name with no account lookup: the actor of the automatic resume (spec 030) as
-`AUTOMATIC_RESUME_DISPLAY_NAME`, and the actor of the bootstrap job that registers the adapter files
-of the image (spec 031) as `BOOTSTRAP_DISPLAY_NAME`.
+`AUTOMATIC_RESUME_DISPLAY_NAME`, and the actor of a start of the Sync API that installs the listed
+adapter versions (spec 031) as `BOOTSTRAP_DISPLAY_NAME`.
 """
 
 from __future__ import annotations

@@ -4,8 +4,8 @@
 A schedule is stored in the product store. Prefect holds its cadence as one schedule of the
 service deployment, with the identifier of the Sync schedule as its slug (spec 021, research R1).
 The store is written first and Prefect second. One step, `match_prefect_schedules`, makes the
-schedules of the deployment match the stored schedules. It runs after each schedule request, when
-the API process starts, and at the end of the bootstrap job (research R13).
+schedules of the deployment match the stored schedules. It runs after each schedule request, in the
+background after the API process starts, and at the end of the bootstrap command (research R13).
 
 Idempotency (spec 037, research R5): a request that writes the schedule stores its answer and its
 accepted event in the transaction of the write, with a body built from the written row, which says

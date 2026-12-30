@@ -45,7 +45,7 @@ class _Bucket:
 
 
 def _bootstrap(api: ScheduleApi, monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """Replace every provider of the bootstrap job; the fake deployment apply removes the Prefect schedules."""
+    """Replace every provider of the bootstrap command; the fake deployment apply removes the Prefect schedules."""
     steps: list[str] = []
     client = object()
     request_runs = api.orchestration.create_scheduled_runs
@@ -302,7 +302,7 @@ def test_a_product_database_of_an_earlier_build_is_reported_with_its_own_failure
     with sqlite3.connect(earlier / "product-records.sqlite3") as connection:
         connection.execute("CREATE TABLE product_runs (run_id TEXT PRIMARY KEY, started_at TEXT NOT NULL)")
         connection.commit()
-    # The real store raises the refusal; the bootstrap job receives it as it does from PostgreSQL.
+    # The real store raises the refusal; the bootstrap command receives it as it does from PostgreSQL.
     monkeypatch.setattr(bootstrap, "service_product_projection", lambda **_connect: local_product_projection(earlier))
 
     with caplog.at_level("ERROR"):

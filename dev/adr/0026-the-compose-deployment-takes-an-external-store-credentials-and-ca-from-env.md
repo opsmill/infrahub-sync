@@ -3,8 +3,8 @@
 **Status**: Accepted; partly superseded on 2026-11-21 by
 [ADR 0057](0057-the-sync-api-stores-credentials-and-releases-them-to-the-worker-account.md) — the Sync API stores adapter credentials, and the Compose files pass no
 `INFRAHUB_SYNC_CREDENTIAL_*` variable to the worker. The decisions on the external object store
-and on CA certificates stand. The body below is unchanged.
-**Date**: 2026-11-13
+and on CA certificates stand. The body below is unchanged. Amended by [ADR 0077](0077-the-sync-api-sets-up-its-own-deployment-when-it-starts.md).
+**Date**: 2026-11-13, amended 2026-12-30 (see [Amendment, 2026-12-30](#amendment-2026-12-30-the-sync-api-runs-the-setup))
 **Source**: dev/specs/archive/015-compose-store-credentials-ca/research.md (R1, R3, R4)
 
 ## Context
@@ -63,3 +63,18 @@ three adapters, and the Sync services trusted only the public roots of the image
 - PEM text in a `.env` value, a file setting that defaults to `/dev/null`, and a fixed host
   directory created on first start. Rejected for the CA: hard to write correctly, not shared
   by every Docker host, or created owned by root.
+
+## Amendment, 2026-12-30: the Sync API runs the setup
+
+[ADR 0077](0077-the-sync-api-sets-up-its-own-deployment-when-it-starts.md) removes the service `sync-bootstrap` from the Compose files. The Sync API runs the setup when it
+starts, and takes over what the body above says of `sync-bootstrap`:
+
+- **The dependency on the bundled store.** `sync-api` has the dependency on `object-store` with
+  `required: false`.
+- **The checks of the store.** The setup of the Sync API makes the same checks, with the same failure
+  names. It makes them only when the bootstrap record or the setup hash does not match, so an ordinary
+  restart sends no S3 request of the setup.
+- **The CA directory.** `sync-api` and `sync-worker` mount it. The setup trusts the certificates that the
+  Sync API loaded at its start.
+
+The body above is unchanged; where it names `sync-bootstrap`, this amendment takes precedence.

@@ -107,7 +107,7 @@ if TYPE_CHECKING:
 
     from infrahub_sync.product_store import DBAPIConnection, ProductProjection
 
-# Named, not `__name__`: the Compose file runs this module with `python -m`, where `__name__`
+# Named, not `__name__`: the bootstrap command runs this module with `python -m`, where `__name__`
 # is `__main__`. That logger is outside the `infrahub_sync` package logger, so it would not get
 # the INFO level that `configure_service_logging` sets, and every progress line would be dropped.
 LOGGER_NAME = "infrahub_sync.service.bootstrap"
@@ -176,7 +176,7 @@ _DEFAULT_WORK_POOL = "default"
 _USERINFO = re.compile(r"^((?:[^/?#]*//)?)[^/?#]*@")
 
 
-# Every way this job can fail, named. The family is the whole public message:
+# Every way the setup can fail, named. The family is the whole public message:
 # each input it reads is an endpoint or a credential, and the providers
 # underneath render both into their own exception text.
 OBJECT_STORE_UNAVAILABLE = "object-store-unavailable"
@@ -203,7 +203,7 @@ SETUP_LOCK_NOT_HELD = "setup-lock-not-held"
 class BootstrapError(RuntimeError):
     """One fixed, secret-safe bootstrap failure family.
 
-    The message is the family name and nothing else. Every input this job reads
+    The message is the family name and nothing else. Every input the setup reads
     is an endpoint or a credential, and the providers underneath render both into
     their exception text, so no provider detail crosses this boundary.
     """
@@ -939,10 +939,10 @@ def ensure_setup(work_pool: str) -> None:
 
 
 def _configure_logging() -> None:
-    """Report this job's progress lines at INFO.
+    """Report the progress lines of the bootstrap command at INFO.
 
     Importing Prefect configures the root logger before `main` runs, so `basicConfig` does
-    nothing, and this logger inherits a level that drops every INFO line: the job would
+    nothing, and this logger inherits a level that drops every INFO line: the command would
     report only its refusals. The package logger's level is set instead; the root handlers
     print it.
     """

@@ -22,8 +22,9 @@ stops on it. The list of this release names no ``infrahub``, so a start installs
 deployment; it only replaces an active version of a listed adapter in the ``migration`` case. An
 empty list reads and writes nothing.
 
-The Sync API runs the pass, not the bootstrap job: the install needs the encryption key of the tokens
-and the package index settings, which only the Sync API holds.
+The Sync API runs the pass after its start. The pass is not a step of the setup, because the bootstrap
+command runs the setup too: the install needs the encryption key of the tokens and the package index
+settings, which only the Sync API requires.
 
 The actor is no account: the Sync API refuses a request whose credential resolves to it, and shows
 it as :data:`BOOTSTRAP_DISPLAY_NAME`.

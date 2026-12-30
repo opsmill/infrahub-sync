@@ -113,8 +113,9 @@ setting of each adapter.
 (`app.py`, `serve.py`, `config_routes.py`), authentication (`auth.py`), the Prefect worker and
 deployment (`worker.py`, `deploy.py`, `orchestration.py`, `flow.py`), liveness and checkpoint
 policy (`liveness.py`, `checkpoints.py`), per-stage scratch directories (`scratch.py`), the
-write guard (`apply_guard.py`), artifact storage (`storage.py`), the one-shot start-up job of
-the Compose deployment (`bootstrap.py`) and the trust of the operator's CA certificates
+write guard (`apply_guard.py`), artifact storage (`storage.py`), the setup of the deployment,
+which the Sync API runs when it starts and an operator runs as the bootstrap command
+(`bootstrap.py`), and the trust of the operator's CA certificates
 (`trust_store.py`). `prefect_server.py` holds
 `create_prefect_app`, the application factory that the root `docker-compose.yml`, the
 development stack's `development/docker-compose.yml` and the copy that
@@ -189,7 +190,8 @@ describes the path of one start.
 - `schedules.py` holds `ScheduleService`, the application service of the schedule routes, and
   `match_prefect_schedules`, the step that makes the Prefect schedules of the deployment
   `infrahub-sync-service/run` match the stored schedules. The API process runs that step after
-  each schedule request and at start-up, and `bootstrap.py` runs it too. `ScheduleService` takes
+  each schedule request, and in the background after its start until it succeeds. The bootstrap
+  command (`bootstrap.main()`) runs it after the setup. `ScheduleService` takes
   the set of write targets that the build can run; `serve.py` passes
   `DELIVERED_SCHEDULE_WRITE_TARGETS`, which holds both write targets, `branch-review` and
   `default-branch`, in this build. A write target outside that set is refused with
@@ -630,8 +632,8 @@ records the upstream commit and the local additions.
   development stack the `dev` tasks run, formerly `docker-compose.dev.yml`; it includes the
   Infrahub services from `docker-compose.infrahub.yml`, with `docker-compose.infrahub-ports.yml`
   as the override file of that include, which changes only their host ports.
-  PostgreSQL, the object store and `prefect-server` have no profile; `sync-bootstrap`,
-  `sync-api` and `sync-worker` have the `sync` profile; every included Infrahub service has the
+  PostgreSQL, the object store and `prefect-server` have no profile; `sync-api` and
+  `sync-worker` have the `sync` profile; every included Infrahub service has the
   `infrahub` profile. A preset decides the profiles: `sync`, the default, turns on only `sync`
   for `dev.start` and no profile for `dev.deps`; `infrahub` and `preview` add `infrahub`, and
   `preview` also starts the local NetBox from `tasks/netbox.py`. An Infrahub network
