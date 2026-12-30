@@ -71,6 +71,8 @@ This record uses three terms:
       record now matches.
     - Before each step, the process runs one statement on this session. A process that lost the session ends
       with `setup-lock-not-held`, and cannot write the record.
+    - The session is idle during each step, so it turns off the limit of the server for idle sessions
+      (`idle_session_timeout`).
     - A process waits up to 35 seconds for the lock. It then reads the record once more, serves when the record
       matches, and otherwise ends with `setup-lock-not-held`. It ends with this name also when the record now
       names a later version; its next start reports that version.

@@ -157,10 +157,13 @@ _CLIENT_KEEPALIVES = {
 }
 # With its keepalives, PostgreSQL ends the session of a process whose host lost power after about 25 s, and
 # releases the lock before another process stops waiting for it.
+# The session of the lock is idle while a step runs on another connection, so a limit of the server for idle sessions
+# is turned off. A server before PostgreSQL 14 does not have this setting, and `set_config` refuses an unknown name.
 _SET_SESSION_LIMITS = (
     "SELECT set_config('statement_timeout', %s, false), set_config('lock_timeout', %s, false), "
     "set_config('tcp_keepalives_idle', '10', false), set_config('tcp_keepalives_interval', '5', false), "
-    "set_config('tcp_keepalives_count', '3', false)"
+    "set_config('tcp_keepalives_count', '3', false), "
+    "(SELECT set_config(name, '0', false) FROM pg_settings WHERE name = 'idle_session_timeout')"
 )
 # One lock for each schema of a database, in the form of the schema lock of the product store. Without a current
 # schema, the name is empty: PostgreSQL takes no lock for a NULL key, and reports no error.

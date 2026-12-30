@@ -31,6 +31,7 @@ pytest.importorskip("psycopg")
 
 import psycopg
 from prefect.settings import PREFECT_API_URL, temporary_settings
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from infrahub_sync.product_store import (
     ProductStoreProviderError,
@@ -275,6 +276,39 @@ def test_the_limits_stay_set_after_a_read(deployment: _Deployment) -> None:
         "tcp_keepalives_interval": "5",
         "tcp_keepalives_count": "3",
     }
+
+
+def test_a_low_limit_of_the_server_for_idle_sessions_does_not_end_the_setup(
+    deployment: _Deployment, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The session of the lock is idle while a step runs on another connection, here for longer than the limit."""
+    options = f"{conninfo_to_dict(deployment.dsn)['options']} -cidle_session_timeout=200ms"
+    deployment.dsn = make_conninfo(deployment.dsn, options=options)
+    monkeypatch.setenv("INFRAHUB_SYNC_DATABASE_URL", deployment.dsn)
+    with psycopg.connect(deployment.dsn) as other:
+        assert other.execute("SELECT current_setting('idle_session_timeout')").fetchone() == ("200ms",)
+    deployment.during["object store"] = partial(time.sleep, 0.8)
+
+    assert _sync_api().ended().failure is None
+
+    assert deployment.steps == STEPS
+    assert deployment.stored() is not None
+
+
+def test_a_server_that_does_not_know_the_limit_for_idle_sessions_accepts_the_other_limits(
+    deployment: _Deployment, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """PostgreSQL has this limit since version 14, and refuses `set_config` for a name that it does not know."""
+    statement = bootstrap._SET_SESSION_LIMITS
+    assert "idle_session_timeout" in statement
+    monkeypatch.setattr(
+        bootstrap, "_SET_SESSION_LIMITS", statement.replace("idle_session_timeout", "limit_that_no_server_knows")
+    )
+
+    with closing(connect_for_setup(deployment.dsn)) as connection:
+        cursor = connection.cursor()
+        cursor.execute("SELECT current_setting('statement_timeout'), current_setting('lock_timeout')", ())
+        assert cursor.fetchone() == ("40s", "35s")
 
 
 def test_no_transaction_stays_open_on_the_session_of_the_lock_between_two_steps(deployment: _Deployment) -> None:

@@ -39,7 +39,8 @@ contract lists.
     of another process, such as the bootstrap command, can run at the same time.
 
 Before each part of step 7, and before step 8, the process runs one statement on the connection of the lock. When this
-statement fails, the setup ends. No transaction stays open on this connection between two steps.
+statement fails, the setup ends. No transaction stays open on this connection between two steps. The connection is idle
+during each step, so the process turns off `idle_session_timeout` for it, when the server has this setting.
 
 When the wait for the lock ends without the lock, the process reads the record and the hash once more. It
 continues with step 9 when they match, and otherwise ends with `setup-lock-not-held`.
