@@ -445,12 +445,8 @@ def test_configs_validate_exits_1_when_the_check_failed(client: MagicMock) -> No
     assert "failure: adapter_unavailable" in result.output
 
 
-@pytest.mark.parametrize("target", [("--branch", "main"), ("--destination",)], ids=["branch", "destination"])
-@pytest.mark.parametrize("command", ["validate", "check"])
-def test_a_destination_check_over_the_limit_prints_what_to_do_and_exits_1(
-    tmp_path: Path, command: str, target: tuple[str, ...]
-) -> None:
-    """The refusal of the Sync API is printed with its message, exits 1 as any refusal, and is not sent again."""
+def _client_at_the_check_limit(details: dict[str, object]) -> tuple[SyncClient, list[httpx.Request]]:
+    """Return a client whose Sync API refuses each check with ``details``, and the checks that it receives."""
     checks: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -461,13 +457,22 @@ def test_a_destination_check_over_the_limit_prints_what_to_do_and_exits_1(
             configuration = ConfigurationSummaryResource(config_id="edge-sync", created_at=NOW)
             return httpx.Response(200, json=configuration.model_dump(mode="json"))
         checks.append(request)
-        error = {"code": "destination-check-limit", "message": "text", "status": 429, "details": {"limit": 5}}
+        error = {"code": "destination-check-limit", "message": "text", "status": 429, "details": details}
         return httpx.Response(429, json={"error": error})
 
+    return SyncClient("https://example.test", "token-1", transport=httpx.MockTransport(handler)), checks
+
+
+@pytest.mark.parametrize("target", [("--branch", "main"), ("--destination",)], ids=["branch", "destination"])
+@pytest.mark.parametrize("command", ["validate", "check"])
+def test_a_destination_check_over_the_limit_prints_what_to_do_and_exits_1(
+    tmp_path: Path, command: str, target: tuple[str, ...]
+) -> None:
+    """The refusal of the Sync API is printed with its message, exits 1 as any refusal, and is not sent again."""
+    sync_client, checks = _client_at_the_check_limit({"limit": 5})
     sync_configuration = tmp_path / "sync-configuration.yml"
     sync_configuration.write_text("name: edge-sync\n", encoding="utf-8")
     subject = ("edge-sync", "1") if command == "validate" else (str(sync_configuration),)
-    sync_client = SyncClient("https://example.test", "token-1", transport=httpx.MockTransport(handler))
 
     result = RUNNER.invoke(app, ["configs", command, *subject, *target], obj={"client": sync_client})
 
@@ -482,6 +487,20 @@ def test_a_destination_check_over_the_limit_prints_what_to_do_and_exits_1(
         "its flow run ends); wait for one to end, then start the check again",
     ]
     assert len(checks) == 1
+
+
+def test_a_check_limit_that_is_a_text_is_not_printed() -> None:
+    """A text in ``details.limit`` does not reach the output: only a number becomes part of the message."""
+    sync_client, _checks = _client_at_the_check_limit({"limit": "sentinel"})
+
+    result = RUNNER.invoke(
+        app, ["configs", "validate", "edge-sync", "1", "--branch", "main"], obj={"client": sync_client}
+    )
+
+    assert result.exit_code == 1, result.output
+    assert "sentinel" not in result.output
+    assert "code: destination-check-limit" in result.output.splitlines()
+    assert not any(line.startswith("message:") for line in result.output.splitlines())
 
 
 @pytest.mark.parametrize(
