@@ -1,0 +1,23 @@
+infrahub_sync/service/app.py
+  s_05dd48a5075e61::t_169bff099ad87f 583-586
+infrahub_sync/service/schedules.py
+  s_05dd48a5075e61::t_44d19f4d555b4e 528-529,1021-1041
+tests/service/test_schedule_prefect.py
+  s_05dd48a5075e61::t_ff4ea6b6d6e55a 30,40,965-1058
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b0ec0ec9a52e4d6e293ed2205aa034458c18dca9",
+  "prompts": {},
+  "sessions": {
+    "s_05dd48a5075e61": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-aimpl-review-46c0b29338077a1a",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
