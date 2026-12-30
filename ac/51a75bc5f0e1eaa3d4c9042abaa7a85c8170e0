@@ -1,0 +1,28 @@
+tests/product_store/test_setup_lock.py
+  s_5bf492f491c7ad::t_a7e2fa9d67e0ce 34,281-311
+  s_5bf492f491c7ad::t_da3e5cb3849470 312-313
+infrahub_sync/service/bootstrap.py
+  s_5bf492f491c7ad::t_ca9446eccee25e 160-161,165-166
+dev/adr/0077-the-sync-api-sets-up-its-own-deployment-when-it-starts.md
+  s_5bf492f491c7ad::t_6d355dff32560a 74-75
+dev/specs/041-remove-sync-bootstrap/research.md
+  s_5bf492f491c7ad::t_6d355dff32560a 93-100
+dev/specs/041-remove-sync-bootstrap/contracts/start-sequence.md
+  s_5bf492f491c7ad::t_6d355dff32560a 42-43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ac51a75bc5f0e1eaa3d4c9042abaa7a85c8170e0",
+  "prompts": {},
+  "sessions": {
+    "s_5bf492f491c7ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a919adc9-ec08-4a63-bc14-6111033c03d0",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
