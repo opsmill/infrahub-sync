@@ -144,8 +144,9 @@ can stay in Prefect, and the repair command corrects it
   class of error, as today. When a Prefect step reaches its limit, this line names the step and the limit in seconds. No
   line holds a credential, an address or the text of a provider.
 - The refusal of a later version keeps the text `the bootstrap record names`.
-- A failed attempt of step 10 is a warning when its failure differs from the one of the attempt before, and a
-  debug line otherwise. When the Prefect deployment is missing, the warning names
+- A failed attempt of step 10 is a debug line when its failure is the one of the attempt before. Otherwise it is an
+  error line when the product store failed or the error is unexpected, and a warning when a call to Prefect failed or
+  Prefect holds no deployment. When the Prefect deployment is missing, the warning names
   `python -m infrahub_sync.service.bootstrap`. One INFO line reports the success after a failure.
 
 ## Processes that keep the read-only check

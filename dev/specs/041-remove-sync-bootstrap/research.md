@@ -343,8 +343,10 @@ exist when the application has no reconciler.
 - `prefect_synced` is not used, because it stays true when the first read of the match fails.
 - An unexpected error is logged with its class and counts as a failed attempt, as in `_adapter_start_loop`.
 
-**Log level**: an attempt logs its failure as a warning only when the failure differs from the one of the attempt
-before. A repeated failure is logged at debug level. One INFO line reports the success after a failure.
+**Log level**: an attempt logs a failure that differs from the one of the attempt before with the rule of a schedule
+request. A failure of the product store and an unexpected error are logged at error level. A failed call to Prefect and
+a missing Prefect deployment are logged as a warning. A repeated failure is logged at debug level. One INFO line
+reports the success after a failure.
 
 **A missing Prefect deployment is told apart from a Prefect that does not answer.** Measured: without a deployment,
 `read_schedules` raised `OrchestrationUnavailableError` with the class name `ObjectNotFound`. The class name alone is

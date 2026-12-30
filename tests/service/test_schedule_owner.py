@@ -239,7 +239,7 @@ def test_a_start_retries_the_stop_step_after_a_store_error(api: ScheduleApi, mon
     assert again.orchestration.by_slug(schedule_id).active is False
 
 
-def test_a_start_whose_stop_step_keeps_failing_logs_a_warning(
+def test_a_start_whose_stop_step_keeps_failing_logs_an_error(
     api: ScheduleApi, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     schedule_id = api.create()["schedule_id"]
@@ -253,7 +253,7 @@ def test_a_start_whose_stop_step_keeps_failing_logs_a_warning(
     assert len(calls) == schedules._STOP_ATTEMPTS
     assert again.stored(schedule_id).state == "active"
     failed = [record for record in caplog.records if record.getMessage().startswith("schedules.stop_failed")]
-    assert [record.levelno for record in failed] == [logging.WARNING]
+    assert [record.levelno for record in failed] == [logging.ERROR]
     assert "error_class=ProductStoreProviderError" in failed[0].getMessage()
 
 

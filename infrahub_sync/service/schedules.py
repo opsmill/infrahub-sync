@@ -224,8 +224,19 @@ class _FailedMatch:
     error_class: str | None
     unexpected: bool = False
 
-    def write(self, log: Callable[..., object], step: str) -> None:
-        """Write the log line; for a missing deployment, it names the command that creates it."""
+    def write(self, step: str, *, repeated: bool = False) -> None:
+        """Write the log line; for a missing deployment, it names the command that creates it.
+
+        An unexpected error and a failure of the product store are logged at error level, and a
+        task manager that could not be reached, or that holds no service deployment, as a warning.
+        With ``repeated``, for a failure equal to the one before it, the line is a debug line.
+        """
+        if repeated:
+            log = logger.debug
+        elif self.unexpected or self.failure == "product-store":
+            log = logger.error
+        else:
+            log = logger.warning
         command = {"command": _BOOTSTRAP_COMMAND} if self.failure == "deployment-missing" else {}
         log(self.event, step=step, error_class=self.error_class, **command)
 
@@ -917,8 +928,9 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         hold keep ``prefect_synced`` false. The application runs the step again until an attempt
         succeeds (spec 041, FR-014).
 
-        A failure is logged as a warning when it differs from the one of the attempt before, and
-        at debug level otherwise. One INFO line reports the success after a failure.
+        A failure that differs from the one of the attempt before is logged at the level that
+        `_FailedMatch.write` gives it, and a repeated one at debug level. One INFO line reports the
+        success after a failure.
         """
         try:
             failed = await self._stop_then_match()
@@ -927,7 +939,7 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
             failed = _FailedMatch("product-store", "schedules.stop_failed", type(error).__name__, unexpected=True)
         before, self._start_failure = self._start_failure, failed
         if failed is not None:
-            failed.write(logger.debug if failed == before else logger.warning, "start")
+            failed.write("start", repeated=failed == before)
         elif before is not None:
             logger.info("schedules.matched_after_failure", step="start")
         return failed
@@ -1006,15 +1018,13 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         """Make Prefect match the store; return ``None``, or which dependency failed.
 
         The schedule is stored before this step, so the request must still save its answer and
-        its event, whatever the step raises. A task manager that could not be reached, or that
-        holds no service deployment, is logged as a warning. A store error, which is not a
-        failure of the task manager, is logged apart at error level. Any other error is
-        unexpected: it is logged at error level with its class.
+        its event, whatever the step raises. The failure is logged at the level that
+        `_FailedMatch.write` gives it, with a store error apart from a failure of the task manager.
         """
         failed = await self._failed_match()
         if failed is None:
             return None
-        failed.write(logger.error if failed.unexpected or failed.failure == "product-store" else logger.warning, step)
+        failed.write(step)
         return failed.failure
 
     async def _failed_match(self) -> _FailedMatch | None:

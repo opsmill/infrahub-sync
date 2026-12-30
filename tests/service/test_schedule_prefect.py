@@ -833,12 +833,14 @@ def _break_the_stop_step(api: ScheduleApi, broken: pytest.MonkeyPatch) -> None:
     broken.setattr(api.schedules._resolver, "principal_of", fail)
 
 
-_FAILURES: tuple[Callable[[ScheduleApi, pytest.MonkeyPatch], None], ...] = (
-    _fail_the_read,
-    _fail_the_stop_step,
-    _fail_the_store_in_the_match,
-    _break_the_task_manager,
-    _break_the_stop_step,
+# Each failure, and the level of its line when it is new: a failure of the product store and an unexpected error
+# are errors, and a task manager that cannot be reached is a warning, as for a schedule request.
+_FAILURES: tuple[tuple[Callable[[ScheduleApi, pytest.MonkeyPatch], None], int], ...] = (
+    (_fail_the_read, logging.WARNING),
+    (_fail_the_stop_step, logging.ERROR),
+    (_fail_the_store_in_the_match, logging.ERROR),
+    (_break_the_task_manager, logging.ERROR),
+    (_break_the_stop_step, logging.ERROR),
 )
 
 
@@ -866,12 +868,13 @@ def test_a_failed_stop_step_skips_the_match_and_fails_the_attempt(
     assert api.orchestration.slugs() == {schedule_id}
 
 
-@pytest.mark.parametrize("fail", _FAILURES)
+@pytest.mark.parametrize(("fail", "level_of_a_new_failure"), _FAILURES)
 def test_a_repeated_failure_of_the_start_is_a_debug_line_and_the_success_after_it_an_info_line(
     api: ScheduleApi,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     fail: Callable[[ScheduleApi, pytest.MonkeyPatch], None],
+    level_of_a_new_failure: int,
 ) -> None:
     api.create()
     caplog.set_level(logging.DEBUG, logger=schedules.__name__)
@@ -887,7 +890,10 @@ def test_a_repeated_failure_of_the_start_is_a_debug_line_and_the_success_after_i
     success = _logged(caplog)
     assert _start(api) is None
 
-    assert {level for level, _text in first} == {logging.WARNING}
+    *retries, (level, _text) = first
+    assert level == level_of_a_new_failure
+    # The stop step tries a failed store again before the attempt fails.
+    assert all(retry == logging.WARNING and "stop_retried" in text for retry, text in retries)
     assert {level for level, _text in second} == {logging.DEBUG}
     assert [text for _level, text in second] == [text for _level, text in first]
     assert [level for level, _text in success] == [logging.INFO]
@@ -895,7 +901,7 @@ def test_a_repeated_failure_of_the_start_is_a_debug_line_and_the_success_after_i
     assert PROVIDER_CANARY not in str((first, second, success))
 
 
-def test_a_failure_of_the_start_that_differs_from_the_one_before_is_a_warning(
+def test_a_failure_of_the_start_that_differs_from_the_one_before_is_not_a_debug_line(
     api: ScheduleApi, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     api.create()
@@ -909,7 +915,7 @@ def test_a_failure_of_the_start_that_differs_from_the_one_before_is_a_warning(
 
     assert _logged(caplog) == [
         (logging.WARNING, "schedules.match_failed step=start error_class=ConnectError"),
-        (logging.WARNING, "schedules.match_failed step=start error_class=RuntimeError"),
+        (logging.ERROR, "schedules.match_failed step=start error_class=RuntimeError"),
         (logging.WARNING, "schedules.match_failed step=start error_class=ConnectError"),
     ]
 
