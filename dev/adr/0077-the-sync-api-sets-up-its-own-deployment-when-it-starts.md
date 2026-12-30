@@ -95,9 +95,12 @@ This record uses three terms:
   restart policy for `sync-api`, so the container stays stopped there.
 - **The schedule match runs in the background.** The Sync API serves without waiting for it, and repeats it 60
   seconds after each failure until the first attempt that succeeds (`_schedule_match_loop` in
-  `service/app.py`). It does not take the lock of the setup. One match at a time runs in a Sync API process, so
-  a request that changes a schedule waits for a match that runs. A match of another process, such as the
-  bootstrap command, can still overlap.
+  `service/app.py`). It does not take the lock of the setup. A match of another process, such as the bootstrap
+  command, can still overlap.
+    - One match at a time runs in a Sync API process. The requests that arrive during a match wait for its end
+      and share the next match, so at most one match runs and one waits, whatever the number of requests.
+    - A match has no time limit. While Prefect accepts connections and does not answer, a request waits for the
+      rest of the match that runs and for the next one, which can take minutes.
 - **The bootstrap command is the repair command.** It runs the same setup, with the same lock and the same
   limits, whatever the record holds, and replaces a record of any version. After it released the lock, it runs
   the schedule match itself. It makes a second attempt when the first one fails, because a match of the Sync API

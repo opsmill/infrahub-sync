@@ -365,9 +365,9 @@ again within 15 s after the work pool existed. `GET /api/health` answers `unheal
 
 **Two matches can overlap only when they run in two processes.** Each request that creates or changes a schedule runs
 `match_prefect_schedules`, and the liveness loop runs it for a schedule that a worker paused. A lock in
-`ScheduleService` orders the matches of one Sync API process: a second match waits for the end of the first one, and
-then reads the store and Prefect itself. Nothing orders the matches of two processes, such as two Sync API processes,
-or a Sync API and the bootstrap command. Prefect refuses the second schedule with the same slug
+`ScheduleService` orders the matches of one Sync API process: the callers that arrive during a match wait for its end,
+and share one match, which then reads the store and Prefect itself. Nothing orders the matches of two processes, such as
+two Sync API processes, or a Sync API and the bootstrap command. Prefect refuses the second schedule with the same slug
 (`prefect/server/api/deployments.py`, status 409 on PostgreSQL), so no duplicate can exist.
 
 **The review of the implementation found the case of one process**, because the first version had no such lock. After
@@ -375,6 +375,27 @@ Prefect lost its schedules and the Sync API restarted, the background match and 
 an empty list from Prefect. The match whose create was refused then marked the schedule as not synced, after the other
 match had marked it as synced, and the request answered `503 orchestration-unavailable`. The background task had
 already ended, so the mark stayed until the next match.
+
+**The callers that wait share the next match.** With the lock alone, each caller ran a match of its own. An independent
+review measured the result while Prefect accepted connections and never answered: each request added a whole match to
+the queue, also a request whose client had gone.
+
+- Each caller stores its change before it asks for a match, and a match reads the store after it starts. One match that
+  starts after several callers arrived therefore contains the change of each of them.
+- The match that runs when a caller arrives is never the match of that caller, because it can have read the store before
+  the change.
+- A match that was cancelled is the match of no caller. The next caller that waits runs its own.
+- Each caller returns, logs and answers a failure of the shared match as a failure of its own match.
+
+**Measured** with a Prefect address that accepts connections and never answers, and scaled limits (1 s for each request
+of the Prefect client, 1 retry), one run each. Four clients each pause a schedule and give up after 1 s. A fifth client
+then sends a request:
+
+| | Each caller runs its own match | The callers that wait share a match |
+|---|---|---|
+| Matches | 5 | 2 |
+| Answer to the fifth request, after it was sent | 18.8 s | 7.4 s |
+| Return of the liveness loop, with 4 pause requests before it | 19.8 s | 8.4 s |
 
 **Measured**, with 12 stored schedules, none in Prefect, and two matches started together against a private Prefect
 server on PostgreSQL: one match succeeded. The other had 12 refused creates and failed; its second attempt succeeded.
@@ -403,9 +424,12 @@ together with the account lookup before it.
 
 **What remains**:
 
-- A request that changes a schedule waits for a match that runs. The wait is long when Prefect lost many schedules: a
-  match that created 200 schedules took 132.5 s. The liveness loop also waits when a worker paused a schedule, and
-  reconciles no run during that time.
+- A request that changes a schedule during a match waits for the rest of that match and for the next one, whatever the
+  number of requests. The liveness loop also waits when a worker paused a schedule, and reconciles no run during that
+  time. The wait is long in two cases:
+    - Prefect lost many schedules: a match that created 200 schedules took 132.5 s.
+    - Prefect accepts connections and does not answer: with the limits of the Prefect client (60 s for each request and
+      5 retries), one match takes about 6 to 7 minutes. This figure is calculated, not measured.
 - A match of another process can still overlap. A request that changes a schedule can then answer
   `503 orchestration-unavailable`, as today. The change is stored. A schedule whose second create was refused can keep
   the mark "not synced", although Prefect holds it, until the next match: at the next change of any schedule or the

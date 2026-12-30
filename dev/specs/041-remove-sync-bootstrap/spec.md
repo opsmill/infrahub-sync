@@ -133,8 +133,8 @@ planning of this specification.
   each call of the setup, in the same code. Neither has a limit for the whole setup. The schedule match that
   follows has no time limit of its own.
 - Q: Does the schedule match take the lock? → A: No, as today for the match at the start of the Sync API and
-  after a schedule request. One match at a time runs in a Sync API process, and the matches of two processes can
-  overlap.
+  after a schedule request. One match at a time runs in a Sync API process, and the requests that wait for it share
+  the next one. The matches of two processes can overlap.
 - Q: Which command repairs a Compose deployment? → A:
   `docker compose run --rm --no-deps sync-api python -m infrahub_sync.service.bootstrap`.
 - Q: How long does a start wait for the lock, and what does it report when it does not get it? → A: At

@@ -23,6 +23,7 @@ import httpx
 from prefect.client.orchestration import PrefectClient
 from prefect.client.schemas.schedules import CronSchedule, IntervalSchedule
 from prefect.exceptions import ObjectNotFound, PrefectException
+from prefect.settings import PREFECT_API_REQUEST_TIMEOUT, PREFECT_CLIENT_MAX_RETRIES, temporary_settings
 from structlog.testing import capture_logs
 
 from infrahub_sync.product_store import ProductStoreProviderError
@@ -36,6 +37,7 @@ from infrahub_sync.service.orchestration import (
     PrefectOrchestration,
 )
 from infrahub_sync.service.schedules import match_prefect_schedules
+from infrahub_sync.service.service import ServiceAPIError
 from tests.service.schedule_fixtures import (
     MATCH_TIME_LIMIT,
     FakeOrchestration,
@@ -1061,6 +1063,201 @@ async def test_a_match_that_is_cancelled_while_it_waits_does_not_stop_the_next_m
     assert waiting.cancelled()
     assert await asyncio.wait_for(running, MATCH_TIME_LIMIT) is None
     assert await asyncio.wait_for(again.schedules._matched(), MATCH_TIME_LIMIT) is True
+
+
+class _Matches:
+    """Count the matches, and hold those of the given numbers at their end, until the test lets each one go on.
+
+    A held match has read the store and Prefect and has recorded its schedules, so it contains no change
+    that is stored while it is held.
+    """
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, *, held: tuple[int, ...] = ()) -> None:
+        self.number = 0
+        self._match = schedules.match_prefect_schedules
+        self._gates = {number: (asyncio.Event(), asyncio.Event()) for number in held}
+        monkeypatch.setattr(schedules, "match_prefect_schedules", self._counted)
+
+    async def _counted(self, *arguments: Any) -> None:  # noqa: ANN401 - the arguments of the replaced function.
+        self.number += 1
+        gate = self._gates.get(self.number)
+        await self._match(*arguments)
+        if gate is not None:
+            reached, goes_on = gate
+            reached.set()
+            await goes_on.wait()
+
+    async def reached(self, number: int) -> None:
+        """Wait until the match of this number is held."""
+        await asyncio.wait_for(self._gates[number][0].wait(), MATCH_TIME_LIMIT)
+
+    def release(self, number: int) -> None:
+        self._gates[number][1].set()
+
+
+def _several_schedules(api: ScheduleApi, number: int) -> list[str]:
+    """Create active schedules, each one of a configuration of its own, and return their identifiers."""
+    return [
+        api.create(
+            name=f"nightly-{name}",
+            config_id=api.projection.create_configuration(sync_configuration(f"from-netbox-{name}")).config_id,
+        )["schedule_id"]
+        for name in range(number)
+    ]
+
+
+async def _pauses(api: ScheduleApi, schedule_ids: list[str]) -> list[asyncio.Task[tuple[int, dict[str, Any]]]]:
+    """Send one pause request for each schedule; each one has stored its change and asked for a match on return."""
+    owner = api.schedules._resolver.principal_of(api.account_id("owner"))
+    assert owner is not None
+    requests = [
+        asyncio.create_task(api.schedules.pause(schedule_id, ScheduleActionRequest(), owner, f"pause-{schedule_id}"))
+        for schedule_id in schedule_ids
+    ]
+    await asyncio.sleep(0)
+    assert {api.stored(schedule_id).state for schedule_id in schedule_ids} == {"paused"}
+    return requests
+
+
+async def test_requests_that_arrive_during_a_match_share_the_next_one(
+    api: ScheduleApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    schedule_ids = _several_schedules(api, 5)
+    matches = _Matches(monkeypatch, held=(1,))
+    running = asyncio.create_task(api.schedules.start())
+    await matches.reached(1)
+    requests = await _pauses(api, schedule_ids)
+
+    matches.release(1)
+    answers = await asyncio.wait_for(asyncio.gather(*requests), MATCH_TIME_LIMIT)
+
+    assert await running is None
+    assert [(status, body["schedule_id"], body["state"], body["prefect_synced"]) for status, body in answers] == [
+        (200, schedule_id, "paused", True) for schedule_id in schedule_ids
+    ]
+    assert [api.stored(schedule_id).prefect_synced for schedule_id in schedule_ids] == [True] * 5
+    assert [api.orchestration.by_slug(schedule_id).active for schedule_id in schedule_ids] == [False] * 5
+    assert matches.number == 2
+
+
+async def test_a_request_that_arrives_during_a_shared_match_gets_the_match_after_it(
+    api: ScheduleApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The match that runs has read the store before the change, whoever it runs for."""
+    schedule_ids = _several_schedules(api, 6)
+    matches = _Matches(monkeypatch, held=(1, 2))
+    first = await _pauses(api, schedule_ids[:1])
+    await matches.reached(1)
+    second = await _pauses(api, schedule_ids[1:3])
+    matches.release(1)
+    await matches.reached(2)
+    third = await _pauses(api, schedule_ids[3:])
+
+    matches.release(2)
+    answers = await asyncio.wait_for(asyncio.gather(*first, *second, *third), MATCH_TIME_LIMIT)
+
+    assert [(status, body["prefect_synced"]) for status, body in answers] == [(200, True)] * 6
+    assert [api.orchestration.by_slug(schedule_id).active for schedule_id in schedule_ids] == [False] * 6
+    assert matches.number == 3
+
+
+async def test_a_change_that_is_stored_during_a_match_is_in_prefect_when_the_request_is_answered(
+    api: ScheduleApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The match that runs does not contain the change, so it is not the match of the request."""
+    schedule_ids = _several_schedules(api, 1)
+    matches = _Matches(monkeypatch, held=(1,))
+    running = asyncio.create_task(api.schedules._matched())
+    await matches.reached(1)
+    (request,) = await _pauses(api, schedule_ids)
+    assert api.orchestration.by_slug(schedule_ids[0]).active is True
+
+    matches.release(1)
+    status, body = await asyncio.wait_for(request, MATCH_TIME_LIMIT)
+
+    assert (status, body["prefect_synced"]) == (200, True)
+    assert api.orchestration.by_slug(schedule_ids[0]).active is False
+    assert await running is True
+    assert matches.number == 2
+
+
+async def test_each_caller_that_waited_reports_the_failure_of_the_shared_match(
+    api: ScheduleApi, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The requests, the liveness loop and the start each write their own line, and each request answers 503."""
+    schedule_ids = _several_schedules(api, 3)
+    matches = _Matches(monkeypatch, held=(1,))
+    running = asyncio.create_task(api.schedules._matched())
+    await matches.reached(1)
+    requests = await _pauses(api, schedule_ids)
+    liveness_loop = asyncio.create_task(api.schedules.match_paused_schedules())
+    start = asyncio.create_task(api.schedules.start())
+    await asyncio.sleep(0)
+    caplog.clear()
+
+    api.orchestration.unavailable = True
+    matches.release(1)
+    answers = await asyncio.wait_for(asyncio.gather(*requests, return_exceptions=True), MATCH_TIME_LIMIT)
+    await asyncio.wait_for(liveness_loop, MATCH_TIME_LIMIT)
+    failure = await asyncio.wait_for(start, MATCH_TIME_LIMIT)
+
+    assert await running is True
+    refusals = [answer for answer in answers if isinstance(answer, ServiceAPIError)]
+    assert [(refusal.status, refusal.code) for refusal in refusals] == [(503, "orchestration-unavailable")] * 3
+    assert len({refusal.mutation_id for refusal in refusals}) == 3
+    assert failure is not None
+    assert [api.stored(schedule_id).prefect_synced for schedule_id in schedule_ids] == [False] * 3
+    failed = "schedules.match_failed step={} error_class=ConnectError"
+    assert _logged(caplog) == [
+        (logging.WARNING, failed.format(step)) for step in ("request", "request", "request", "worker-pause", "start")
+    ]
+    assert matches.number == 2
+
+
+async def test_a_shared_match_that_is_cancelled_is_the_match_of_no_caller(
+    api: ScheduleApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    schedule_ids = _several_schedules(api, 2)
+    matches = _Matches(monkeypatch, held=(1, 2))
+    running = asyncio.create_task(api.schedules._matched())
+    await matches.reached(1)
+    shared, waiting = await _pauses(api, schedule_ids)
+    matches.release(1)
+    await matches.reached(2)
+    api.orchestration.schedules.clear()
+
+    shared.cancel()
+    status, body = await asyncio.wait_for(waiting, MATCH_TIME_LIMIT)
+
+    assert shared.cancelled()
+    assert await running is True
+    assert (status, body["prefect_synced"]) == (200, True)
+    assert api.orchestration.slugs() == set(schedule_ids)
+    assert matches.number == 3
+
+
+@pytest.mark.timeout(60)
+async def test_the_number_of_requests_does_not_lengthen_the_wait_while_prefect_does_not_answer(
+    api: ScheduleApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Prefect accepts each connection and never answers, so each match lasts until the limit of its client."""
+    schedule_ids = _several_schedules(api, 6)
+    matches = _Matches(monkeypatch)
+    with (
+        socket.create_server(("127.0.0.1", 0), backlog=128) as prefect,
+        temporary_settings({PREFECT_API_REQUEST_TIMEOUT: 0.2, PREFECT_CLIENT_MAX_RETRIES: 0}),
+    ):
+        address = f"http://127.0.0.1:{prefect.getsockname()[1]}/api"
+        monkeypatch.setattr(serve, "get_client", lambda: PrefectClient(address))
+        again = restarted(replace(api, orchestration=serve._ClientPerCallOrchestration()))
+        requests = await _pauses(again, schedule_ids)
+
+        answers = await asyncio.gather(*requests, return_exceptions=True)
+
+    refusals = [answer for answer in answers if isinstance(answer, ServiceAPIError)]
+    assert [refusal.code for refusal in refusals] == ["orchestration-unavailable"] * 6
+    # The match of the first request, and one match for the five requests that waited for its end.
+    assert matches.number == 2
 
 
 @pytest.mark.parametrize("step", ["stop step", "match"])

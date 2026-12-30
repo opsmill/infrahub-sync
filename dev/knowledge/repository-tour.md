@@ -189,7 +189,7 @@ describes the path of one start.
 
 - `schedules.py` holds `ScheduleService`, the application service of the schedule routes, and
   `match_prefect_schedules`, the step that makes the Prefect schedules of the deployment
-  `infrahub-sync-service/run` match the stored schedules. The API process runs that step after
+  `infrahub-sync-service/run` match the stored schedules. The API process runs that step for
   each schedule request, and in the background after its start until it succeeds. The bootstrap
   command (`bootstrap.main()`) runs it after the setup. `ScheduleService` takes
   the set of write targets that the build can run; `serve.py` passes

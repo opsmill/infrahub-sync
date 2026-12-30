@@ -160,7 +160,9 @@ removes the setting that ADR 0052 also describes.
   schedule request, after the start of the API process (`ScheduleService.start`), and at the end of
   the bootstrap command, after it released the lock of the setup. The API process runs it in the
   background while it serves, and repeats it 60 seconds after each failure until one attempt
-  succeeds (`_schedule_match_loop` in `service/app.py`).
+  succeeds (`_schedule_match_loop` in `service/app.py`). One match at a time runs in an API
+  process. The requests that arrive during a match wait for its end and share the next one, which
+  reads the store after their changes (`ScheduleService._failed_match`).
 - **The API process and the worker both check the owner.** Before each match of its
   start, `ScheduleService.start` stops each active schedule whose owner's account is disabled
   or deleted (`StoreAccountResolver.principal_of`), and writes the `schedule.stopped` event. An

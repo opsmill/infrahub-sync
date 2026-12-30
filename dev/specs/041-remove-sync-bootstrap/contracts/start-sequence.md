@@ -34,9 +34,9 @@ contract lists.
 9. It builds the application, and then answers HTTP requests. The settings of automatic resume and of adapter files
    are validated here, as today.
 10. In the background, it stops the schedules whose owner is disabled or deleted, and matches the schedules. It
-    repeats both 60 s after each attempt that failed, until one succeeds. One match at a time runs in a process: a
-    request that changes a schedule waits for a match that runs, and then runs its own. A match of another process,
-    such as the bootstrap command, can run at the same time.
+    repeats both 60 s after each attempt that failed, until one succeeds. One match at a time runs in a process: the
+    requests that change a schedule during a match wait for its end, and share one match that starts after it. A match
+    of another process, such as the bootstrap command, can run at the same time.
 
 Before each part of step 7, and before step 8, the process runs one statement on the connection of the lock. When this
 statement fails, the setup ends. No transaction stays open on this connection between two steps.
