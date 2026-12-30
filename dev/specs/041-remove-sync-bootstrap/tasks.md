@@ -38,7 +38,7 @@ Then call every tool with `uv run --no-sync`. A plain `uv run` removes the extra
 
 **Docker.** Other stacks can run on the same machine:
 
-- Before a test that starts containers, run `docker ps --format '{{.Names}} {{.Ports}}'`. The Compose suite publishes the fixed ports 8031, 8051, 8061, 8071 to 8076 and 8081, and this work adds 8077 to 8079 and 8091. When another stack uses one of them, do not stop that stack. Report the conflict.
+- Before a test that starts containers, run `docker ps --format '{{.Names}} {{.Ports}}'`. The Compose suite publishes the fixed ports 8031, 8051, 8061, 8071 to 8076 and 8081, and this work adds 8077 to 8079, 8082 to 8084 and 8091. When another stack uses one of them, do not stop that stack. Report the conflict.
 - Use the image `infrahub-sync:spec-041`, and never `infrahub-sync:dev`, which the development stack uses.
 - Delete only containers, volumes and projects that this work created, by their name.
 
@@ -275,9 +275,9 @@ uv run --no-sync pytest -q -rs -m compose tests/compose/test_setup_in_compose.py
 
 **Independent test**: each stopped service gives its own failure family, and the next start is healthy.
 
-- [ ] T024 [US5] Test SC-004 in `tests/compose/test_external_store.py`, whose store has another host name than `object-store`. Stop PostgreSQL, Prefect and the store, one at a time, before a setup completed, and run a one-off container of `sync-api`. It ends in less than 170 s with a status other than 0, its log holds `product-store-unavailable`, `work-pool-unavailable` or `object-store-unavailable`, and no record exists. After the service answers, `sync-api` completes the setup and is healthy (SC-004, FR-008, FR-010, FR-011).
-- [ ] T025 [US1] Test SC-005 in `tests/compose/test_external_store.py`: with a wrong key, `docker compose up -d --wait` fails, and the log of `sync-api` holds `refused: object-store-access-refused` within 15 s after the start of the process, without the key. The test prints the measured time (SC-005, FR-011).
-- [ ] T026 [P] [US4] Extend `tests/compose/test_bootstrap_idempotence.py` (FR-015, FR-020, User Story 4, scenarios 1, 2 and 5):
+- [X] T024 [US5] Test SC-004 in `tests/compose/test_external_store.py`, whose store has another host name than `object-store`. Stop PostgreSQL, Prefect and the store, one at a time, before a setup completed, and run a one-off container of `sync-api`. It ends in less than 170 s with a status other than 0, its log holds `product-store-unavailable`, `work-pool-unavailable` or `object-store-unavailable`, and no record exists. After the service answers, `sync-api` completes the setup and is healthy (SC-004, FR-008, FR-010, FR-011).
+- [X] T025 [US1] Test SC-005 in `tests/compose/test_external_store.py`: with a wrong key, `docker compose up -d --wait` fails, and the log of `sync-api` holds `refused: object-store-access-refused` within 15 s after the start of the process, without the key. The test prints the measured time (SC-005, FR-011).
+- [X] T026 [P] [US4] Extend `tests/compose/test_bootstrap_idempotence.py` (FR-015, FR-020, User Story 4, scenarios 1, 2 and 5):
     - the command runs on a deployment where nothing is missing: it returns 0, and `sync-api` and `sync-worker` do not restart;
     - after a deletion of the bucket, of the work pool and of the Prefect deployment, `docker compose up -d --wait` creates nothing, and the command creates what is missing;
     - after the loss of the Prefect database, with stored schedules and a running Sync API, the log of the worker repeats `Work pool '<name>' not found!`, and the health report answers `unhealthy` with `workers` in the state `unknown`. The command returns 0, Prefect holds each schedule once, and the health report lists a live worker again.
