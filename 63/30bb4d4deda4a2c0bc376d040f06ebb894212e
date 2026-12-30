@@ -1,0 +1,20 @@
+docs/docs/deploy/maintain/upgrade.mdx
+  s_5bf492f491c7ad::t_9f0094e9f6ec29 173-175
+  s_5bf492f491c7ad::t_c98ceb7e103c13 156-159
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6330bb4d4deda4a2c0bc376d040f06ebb894212e",
+  "prompts": {},
+  "sessions": {
+    "s_5bf492f491c7ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a919adc9-ec08-4a63-bc14-6111033c03d0",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
