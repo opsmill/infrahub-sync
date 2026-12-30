@@ -525,6 +525,8 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         self._clock = clock
         # The failure of the last attempt of `start`, or ``None`` when it succeeded or none ran.
         self._start_failure: _FailedMatch | None = None
+        # Held by the one match that runs: the background match of the start, a schedule request or the liveness loop.
+        self._match_lock = asyncio.Lock()
 
     # ------------------------------------------------------------------
     # Reads
@@ -1016,19 +1018,27 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         return failed.failure
 
     async def _failed_match(self) -> _FailedMatch | None:
-        """Make Prefect match the store; return the failure, which the caller logs, or ``None``."""
-        try:
-            await match_prefect_schedules(self._projection, self._orchestration)
-        except DeploymentMissingError as error:
-            return _FailedMatch("deployment-missing", "schedules.deployment_missing", error.error_class)
-        except OrchestrationUnavailableError as error:
-            return _FailedMatch("orchestration", "schedules.match_failed", error.error_class)
-        except ProductStoreProviderError:
-            return _FailedMatch("product-store", "schedules.match_store_failed", "ProductStoreProviderError")
-        except Exception as error:  # noqa: BLE001  # pylint: disable=broad-exception-caught
-            # The last boundary of the step: a driver error of the local store or a fault of
-            # this code must not stop the answer of a stored request or the start of the API.
-            return _FailedMatch("orchestration", "schedules.match_failed", type(error).__name__, unexpected=True)
+        """Make Prefect match the store; return the failure, which the caller logs, or ``None``.
+
+        One match at a time runs in a process, and a second one waits for its end. Without this
+        order, two matches could both find a schedule missing in Prefect. Prefect refuses the
+        second create, and that match would record the schedule as not synced after the first match
+        recorded it as synced. A match of another process, such as the bootstrap command, can still
+        run at the same time.
+        """
+        async with self._match_lock:
+            try:
+                await match_prefect_schedules(self._projection, self._orchestration)
+            except DeploymentMissingError as error:
+                return _FailedMatch("deployment-missing", "schedules.deployment_missing", error.error_class)
+            except OrchestrationUnavailableError as error:
+                return _FailedMatch("orchestration", "schedules.match_failed", error.error_class)
+            except ProductStoreProviderError:
+                return _FailedMatch("product-store", "schedules.match_store_failed", "ProductStoreProviderError")
+            except Exception as error:  # noqa: BLE001  # pylint: disable=broad-exception-caught
+                # The last boundary of the step: a driver error of the local store or a fault of
+                # this code must not stop the answer of a stored request or the start of the API.
+                return _FailedMatch("orchestration", "schedules.match_failed", type(error).__name__, unexpected=True)
         return None
 
     def _unavailable(self, failure: _MatchFailure, mutation_id: str) -> ServiceAPIError:

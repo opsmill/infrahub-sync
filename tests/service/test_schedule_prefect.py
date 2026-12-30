@@ -27,6 +27,7 @@ from structlog.testing import capture_logs
 from infrahub_sync.product_store import ProductStoreProviderError
 from infrahub_sync.service import app as app_module
 from infrahub_sync.service import schedules, serve
+from infrahub_sync.service.models import ScheduleActionRequest
 from infrahub_sync.service.orchestration import (
     DeploymentSchedule,
     ObservedDeploymentSchedule,
@@ -36,6 +37,7 @@ from infrahub_sync.service.orchestration import (
 from infrahub_sync.service.schedules import match_prefect_schedules
 from tests.service.schedule_fixtures import (
     MATCH_TIME_LIMIT,
+    FakeOrchestration,
     ScheduleApi,
     headers,
     restarted,
@@ -958,6 +960,100 @@ def test_a_request_that_finds_no_prefect_deployment_answers_503(api: ScheduleApi
 
     assert response.status_code == 503, response.text
     assert response.json()["error"]["code"] == "orchestration-unavailable"
+
+
+# ---------------------------------------------------------------------------
+# One match at a time in a process (spec 041, FR-014)
+# ---------------------------------------------------------------------------
+
+
+class _EmptyPrefect(FakeOrchestration):
+    """Prefect after it lost its schedules: another match can run after each read, and a slug is created once."""
+
+    async def read_schedules(self) -> tuple[ObservedDeploymentSchedule, ...]:
+        held = await super().read_schedules()
+        await asyncio.sleep(0)
+        return held
+
+    async def create_schedule(self, schedule: DeploymentSchedule) -> str:
+        if schedule.slug in self.slugs():
+            message = "the orchestrator refused the schedule"
+            raise OrchestrationUnavailableError(message, error_class="PrefectHTTPStatusError")
+        return await super().create_schedule(schedule)
+
+
+def _hold_the_first_match(monkeypatch: pytest.MonkeyPatch) -> tuple[asyncio.Event, asyncio.Event]:
+    """Make the first match wait; return the event that it sets when it runs, and the one that lets it go on."""
+    match = schedules.match_prefect_schedules
+    runs, goes_on = asyncio.Event(), asyncio.Event()
+
+    async def held(*arguments: Any) -> None:  # noqa: ANN401 - the arguments of the replaced function.
+        if not runs.is_set():
+            runs.set()
+            await goes_on.wait()
+        await match(*arguments)
+
+    monkeypatch.setattr(schedules, "match_prefect_schedules", held)
+    return runs, goes_on
+
+
+async def test_a_request_during_the_match_of_the_start_succeeds_and_the_schedule_stays_synced(
+    api: ScheduleApi,
+) -> None:
+    """Without an order, both matches read an empty Prefect, and the refused create marks the schedule not synced."""
+    schedule_id = api.create()["schedule_id"]
+    again = restarted(replace(api, orchestration=_EmptyPrefect()))
+    owner = again.schedules._resolver.principal_of(again.account_id("owner"))
+    assert owner is not None
+
+    failure, (status, body) = await asyncio.gather(
+        again.schedules.start(),
+        again.schedules.resume(schedule_id, ScheduleActionRequest(), owner, "resume-once"),
+    )
+
+    assert failure is None
+    assert (status, body["prefect_synced"]) == (200, True)
+    assert again.stored(schedule_id).prefect_synced is True
+    assert again.orchestration.calls == [("create", schedule_id)]
+
+
+async def test_a_match_that_waits_runs_when_the_running_match_is_cancelled(
+    api: ScheduleApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The application cancels the match of its start when it stops, and a request can wait for that match."""
+    schedule_id = api.create()["schedule_id"]
+    again = restarted(replace(api, orchestration=_EmptyPrefect()))
+    runs, _goes_on = _hold_the_first_match(monkeypatch)
+    running = asyncio.create_task(again.schedules.start())
+    await asyncio.wait_for(runs.wait(), MATCH_TIME_LIMIT)
+    waiting = asyncio.create_task(again.schedules._matched())
+    await asyncio.sleep(0)
+
+    running.cancel()
+
+    assert await asyncio.wait_for(waiting, MATCH_TIME_LIMIT) is True
+    assert running.cancelled()
+    assert again.orchestration.slugs() == {schedule_id}
+
+
+async def test_a_match_that_is_cancelled_while_it_waits_does_not_stop_the_next_match(
+    api: ScheduleApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api.create()
+    again = restarted(replace(api, orchestration=_EmptyPrefect()))
+    runs, goes_on = _hold_the_first_match(monkeypatch)
+    running = asyncio.create_task(again.schedules.start())
+    await asyncio.wait_for(runs.wait(), MATCH_TIME_LIMIT)
+    waiting = asyncio.create_task(again.schedules._matched())
+    await asyncio.sleep(0)
+
+    waiting.cancel()
+    await asyncio.wait({waiting})
+    goes_on.set()
+
+    assert waiting.cancelled()
+    assert await asyncio.wait_for(running, MATCH_TIME_LIMIT) is None
+    assert await asyncio.wait_for(again.schedules._matched(), MATCH_TIME_LIMIT) is True
 
 
 # ---------------------------------------------------------------------------
