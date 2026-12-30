@@ -1619,6 +1619,34 @@ def test_a_failed_check_raises_with_its_failure_type() -> None:
     assert failed.value.failure == "credential_unavailable"
 
 
+@pytest.mark.parametrize("target", [{"branch": "main"}, {"destination": True}], ids=["branch", "destination"])
+@pytest.mark.parametrize("method", ["validate_config", "check_configuration"])
+def test_a_refused_destination_check_raises_an_api_error_and_is_sent_once(
+    method: str, target: dict[str, object]
+) -> None:
+    """The refusal of an account at its limit reaches the caller with its code, and no second request asks again."""
+    posts: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/version":
+            return httpx.Response(200, json=_version())
+        posts.append(request)
+        error = {"code": "destination-check-limit", "message": "text", "status": 429, "details": {"limit": 5}}
+        return httpx.Response(429, json={"error": error})
+
+    client = SyncClient("https://example.test", TOKEN, transport=httpx.MockTransport(handler))
+    subject = (
+        ("cfg", 1) if method == "validate_config" else (ConfigurationCheckRequest(configuration={"format_version": 1}),)
+    )
+
+    with pytest.raises(APIError) as refused:
+        getattr(client, method)(*subject, **target)
+
+    assert (refused.value.status, refused.value.code) == (429, "destination-check-limit")
+    assert refused.value.details == {"limit": 5}
+    assert [request.method for request in posts] == ["POST"]
+
+
 @pytest.mark.parametrize("wait_seconds", [0, -1.0, float("nan"), True])
 @pytest.mark.parametrize("method", ["validate_config", "check_configuration"])
 def test_a_wait_that_is_not_a_positive_duration_is_refused_before_a_check_starts(

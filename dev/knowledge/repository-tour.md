@@ -382,6 +382,13 @@ digest, the deletion that empties an account row, the `admin` row that the envir
 and the count of failed sign-ins. Each function takes the caller's cursor, so `store.py` owns
 the transaction, and it receives digests, never token values.
 
+`destination_checks.py` holds the statements of the table `destination_check_jobs` in the same way: writing
+a destination check job, its claim by a sync worker, its result or failure, its replacement by a later
+check and its removal. `create_check` counts the checks of the account that have not ended before it
+writes a new one. At `CHECK_ACCOUNT_LIMIT` (five) it raises `DestinationCheckLimitError`, which
+`service/config_routes.py` answers with `429 destination-check-limit`. The reasons are in
+[ADR 0076](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0076-an-account-can-have-five-destination-checks-that-have-not-ended.md).
+
 The store serves the lists from its own tables only. `list_runs`, `list_configuration_page` and
 `list_configuration_version_page` each read one page in a fixed order, newest first, and one row
 more to tell whether another page follows:

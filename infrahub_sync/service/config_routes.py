@@ -17,7 +17,12 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 
-from infrahub_sync.client.errors import CONFIGURATION_NAME_IN_USE, configuration_name_in_use_message
+from infrahub_sync.client.errors import (
+    CONFIGURATION_NAME_IN_USE,
+    DESTINATION_CHECK_LIMIT,
+    configuration_name_in_use_message,
+    destination_check_limit_message,
+)
 from infrahub_sync.client.models import (
     ConfigurationCheckResource,
     ConfigurationPage,
@@ -48,7 +53,11 @@ from infrahub_sync.product_store import (
     ReceiptAnswer,
     configs,
 )
-from infrahub_sync.product_store.destination_checks import DestinationCheckJob
+from infrahub_sync.product_store.destination_checks import (
+    CHECK_ACCOUNT_LIMIT,
+    DestinationCheckJob,
+    DestinationCheckLimitError,
+)
 from infrahub_sync.product_store.models import MAX_REGISTRY_VERSION
 
 from .auth import Principal
@@ -98,7 +107,7 @@ _MUTATION_ERRORS: dict[int | str, dict[str, Any]] = {
         ),
     },
 }
-# The answer of a validation that queued a destination check job (spec 036, FR-022).
+# The answers of a validation that can queue a destination check job (spec 036, FR-022).
 _CHECK_QUEUED: dict[int | str, dict[str, Any]] = {
     202: {
         "model": DestinationCheckQueuedResource,
@@ -108,6 +117,13 @@ _CHECK_QUEUED: dict[int | str, dict[str, Any]] = {
         ),
     },
     **{status: {"model": ErrorEnvelope} for status in (401, 403, 404, 422, 503)},
+    429: {
+        "model": ErrorEnvelope,
+        "description": (
+            f"Destination checks were requested, and the account already has {CHECK_ACCOUNT_LIMIT} destination "
+            f"checks that have not ended (`{DESTINATION_CHECK_LIMIT}`). No destination check job was queued."
+        ),
+    },
 }
 _CHECK_READ_ERRORS: dict[int | str, dict[str, Any]] = {status: {"model": ErrorEnvelope} for status in (401, 404, 422)}
 CHECK_ID_PATTERN = r"^chk-[0-9a-f]{32}$"
@@ -653,8 +669,10 @@ class ConfigurationRoutes:
 
         Raises:
             ServiceAPIError: ``422 destination-has-no-branches`` when ``branch`` is given for a
-                destination without branches; ``503 orchestration-unavailable`` when the flow run
-                of the job cannot be submitted (the job is then failed).
+                destination without branches; ``429 destination-check-limit`` when the account
+                already has ``CHECK_ACCOUNT_LIMIT`` destination checks that have not ended (no job
+                is written); ``503 orchestration-unavailable`` when the flow run of the job cannot
+                be submitted (the job is then failed).
         """
         checked = self._checked_configuration(sync_configuration, document)
         destination = _destination_block(checked.declared_content)
@@ -757,8 +775,21 @@ class ConfigurationRoutes:
         A submission that fails ends the job, and the earlier checks stay as they are. Only the
         errors of the orchestrator, and a missing submitter, are translated; any other error is
         not one of the orchestrator and propagates.
+
+        Raises:
+            ServiceAPIError: ``429 destination-check-limit`` when the account is at its limit: no job
+                is written, no flow run is submitted and no earlier check is replaced; ``503
+                orchestration-unavailable`` when the flow run cannot be submitted.
         """
-        self._projection.create_destination_check(job, now=job.created_at)
+        try:
+            self._projection.create_destination_check(job, now=job.created_at)
+        except DestinationCheckLimitError as exc:
+            raise ServiceAPIError(
+                429,
+                DESTINATION_CHECK_LIMIT,
+                destination_check_limit_message(exc.limit),
+                details={"limit": exc.limit},
+            ) from None
         parameters: dict[str, object] = {"stage": DESTINATION_CHECK_STAGE, "check_id": job.check_id}
         if configuration_name:
             parameters["configuration_name"] = configuration_name
@@ -1206,7 +1237,8 @@ def configuration_router(routes: ConfigurationRoutes, authenticate: Any, idempot
 
         With ``branch`` or ``destination=true``, the Sync API runs the checks that read no
         destination and queues a destination check job for a sync worker: the answer is ``202``
-        with the job (spec 036, FR-022).
+        with the job (spec 036, FR-022), or ``429`` when the account already has as many destination
+        checks as one account can have at a time.
         """
         first = parse_bounded_integer(offset, minimum=0, maximum=MAX_REGISTRY_VERSION)
         size = parse_bounded_integer(limit, minimum=1, maximum=_MAX_VALIDATION_FINDINGS_PAGE)
@@ -1335,7 +1367,8 @@ def configuration_router(routes: ConfigurationRoutes, authenticate: Any, idempot
         """Validate a registered version.
 
         With ``branch`` or ``destination=true``, the caller needs Configuration Manager, and the
-        answer is ``202`` with a destination check job (spec 036, FR-022).
+        answer is ``202`` with a destination check job (spec 036, FR-022), or ``429`` when the
+        account already has as many destination checks as one account can have at a time.
         """
         version = parse_bounded_integer(registry_version, minimum=1, maximum=MAX_REGISTRY_VERSION)
         first = parse_bounded_integer(offset, minimum=0, maximum=MAX_REGISTRY_VERSION)

@@ -63,6 +63,8 @@ Reading a sync configuration is open to every account except `worker`. `register
 
 `branch` and `destination` add checks that read the destination schema. With either one, `validate_config` and `check_configuration` queue a destination check job and wait for it, for `wait_seconds` seconds at most (120 by default). When the wait ends before the job does, they raise `DestinationCheckPendingError`. When the job ends without a result, they raise `DestinationCheckFailedError`. `wait_for_destination_check` raises neither: it returns the last state that it read, which is `queued` or `running` when the wait ended first.
 
+When the account already has five destination checks that have not ended, the four methods that start one (`validate_config`, `check_configuration`, `start_config_check` and `start_configuration_check`) raise `APIError` with the `status` 429 and the `code` `destination-check-limit`. See [Limit on the destination checks of one account](./sync-http-api.mdx#destination-check-limit).
+
 ## Syncs and plans
 
 | Method | What it does | HTTP route | CLI command |

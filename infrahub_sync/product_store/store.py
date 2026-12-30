@@ -2030,7 +2030,7 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
 
     def read_pending_installs(self) -> tuple[PendingInstall, ...]: ...
 
-    def create_destination_check(self, job: DestinationCheckJob, *, remove_ended_before: datetime) -> None: ...
+    def create_destination_check(self, job: DestinationCheckJob, *, now: datetime) -> None: ...
 
     def replace_earlier_destination_checks(self, job: DestinationCheckJob, *, ended_at: datetime) -> int: ...
 
@@ -7440,10 +7440,22 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         with self._reading() as cursor:
             return pending_statements.read_pending(cursor, self._sql)
 
-    def create_destination_check(self, job: DestinationCheckJob, *, remove_ended_before: datetime) -> None:
-        """Write a queued destination check, and remove the checks that ended before ``remove_ended_before``."""
+    def create_destination_check(self, job: DestinationCheckJob, *, now: datetime) -> None:
+        """Write a queued destination check when the account is below its limit, and remove the old checks.
+
+        Two requests of one account at the same moment are serialized, so they cannot pass the limit together:
+        PostgreSQL takes a lock for the transaction, keyed by the account, and SQLite takes its write lock before
+        the count.
+
+        Raises:
+            DestinationCheckLimitError: the account is at its limit. Nothing was written.
+        """
         with self._transaction() as cursor:
-            check_statements.create_check(cursor, self._sql, job, remove_ended_before=remove_ended_before)
+            if self._dialect == "postgresql":
+                cursor.execute(self._sql(check_statements.POSTGRESQL_CHECK_ACCOUNT_LOCK), (job.actor,))
+            else:
+                cursor.execute(_SQLITE_BEGIN_IMMEDIATE)
+            check_statements.create_check(cursor, self._sql, job, now=now)
 
     def replace_earlier_destination_checks(self, job: DestinationCheckJob, *, ended_at: datetime) -> int:
         """End the earlier open checks that ``job`` supersedes with ``replaced``; return how many ended."""
@@ -7465,7 +7477,10 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         claimed_at: datetime,
         expires_at: datetime,
     ) -> bool:
-        """Give a queued destination check to one worker execution, with the verifier of its proof."""
+        """Give a queued destination check to one worker execution, with the verifier of its proof.
+
+        A refusal ends the count of a check that was replaced before a worker claimed it, in the same transaction.
+        """
         with self._transaction() as cursor:
             return check_statements.claim_check(
                 cursor,
@@ -7524,7 +7539,10 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         result: Mapping[str, Any] | None,
         failure: CheckFailure | None,
     ) -> bool:
-        """End a running destination check of this claim with its result or its failure."""
+        """End a running destination check of this claim with its result or its failure.
+
+        A refusal ends the count of a check that was replaced during this claim, in the same transaction.
+        """
         with self._transaction() as cursor:
             return check_statements.finish_check(
                 cursor,
@@ -10142,18 +10160,19 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         The same write removes the checks that ended, that no worker claimed, or whose claim ended, more
         than ``CHECK_RETENTION_SECONDS`` before ``now``. It replaces no earlier check: see
         :meth:`replace_earlier_destination_checks`.
+
+        Raises:
+            DestinationCheckLimitError: the account already has ``CHECK_ACCOUNT_LIMIT`` destination checks that
+                have not ended at ``now``. Nothing was written.
         """
-        at = _now(now)
-        self._records.create_destination_check(
-            job, remove_ended_before=at - timedelta(seconds=check_statements.CHECK_RETENTION_SECONDS)
-        )
+        self._records.create_destination_check(job, now=_now(now))
 
     def replace_earlier_destination_checks(self, job: DestinationCheckJob, *, now: datetime | None = None) -> int:
         """End the earlier open checks of the same account, kind and target that ``job`` supersedes (spec 036, FR-022).
 
         The Sync API calls it once the flow run of ``job`` is submitted, so a check that could not be
-        submitted replaces nothing. Each replaced check ends as ``failed`` with ``replaced``. Returns how
-        many ended.
+        submitted replaces nothing. Each replaced check ends as ``failed`` with ``replaced``, and still counts for
+        the limit of the account until its flow run ends. Returns how many ended.
         """
         return self._records.replace_earlier_destination_checks(job, ended_at=_now(now))
 
@@ -10173,7 +10192,8 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         """Give a queued destination check to one worker execution (spec 036, T032).
 
         The store keeps the verifier of ``proof`` only. The claim ends ``CHECK_CLAIM_SECONDS`` after
-        ``claimed_at``.
+        ``claimed_at``. ``False`` when the check is not queued: the flow run then ends without a read, and a
+        check that was replaced before a worker claimed it no longer counts for the limit of the account.
         """
         at = _now(claimed_at)
         return self._records.claim_destination_check(
@@ -10217,7 +10237,11 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         failure: CheckFailure | None = None,
         ended_at: datetime | None = None,
     ) -> bool:
-        """End a running destination check of this claim with its result or its failure (spec 036, FR-022)."""
+        """End a running destination check of this claim with its result or its failure (spec 036, FR-022).
+
+        ``False`` when the claim is not held or expired. When the check was replaced after this claim took it, the
+        check then no longer counts for the limit of the account.
+        """
         return self._records.finish_destination_check(
             check_id,
             worker_id=worker_id,

@@ -69,7 +69,12 @@ from infrahub_sync.client import (
     VerifyRunRequest,
 )
 from infrahub_sync.client.client import DESTINATION_CHECK_WAIT_SECONDS
-from infrahub_sync.client.errors import CONFIGURATION_NAME_IN_USE, configuration_name_in_use_message
+from infrahub_sync.client.errors import (
+    CONFIGURATION_NAME_IN_USE,
+    DESTINATION_CHECK_LIMIT,
+    configuration_name_in_use_message,
+    destination_check_limit_message,
+)
 from infrahub_sync.client.models import (
     LOG_STAGES,
     MAX_FAILURE_CAUSE_TEXT,
@@ -461,6 +466,7 @@ def _error_fields(error: SyncClientError) -> tuple[str, tuple[tuple[str, object]
         *result[1],
         *_removed_format_message(error),
         *_name_in_use_message(error),
+        *_check_limit_message(error),
         *_account_message(error),
         *cli_credentials.in_use_fields(error),
         *cli_credentials.refused_credential_fields(error),
@@ -497,6 +503,14 @@ def _name_in_use_message(error: SyncClientError) -> tuple[tuple[str, object], ..
     """Return the message of a refusal of a name that another configuration has, as one more field."""
     named = _configuration_with_the_name(error)
     return () if named is None else (("message", configuration_name_in_use_message(named[1], named[0])),)
+
+
+def _check_limit_message(error: SyncClientError) -> tuple[tuple[str, object], ...]:
+    """Return the message of a refusal of one more destination check of the account, as one more field."""
+    if not isinstance(error, APIError) or error.code != DESTINATION_CHECK_LIMIT or error.details is None:
+        return ()
+    limit = error.details.get("limit")
+    return (("message", destination_check_limit_message(limit)),) if isinstance(limit, int) else ()
 
 
 def _account_message(error: SyncClientError) -> tuple[tuple[str, object], ...]:
