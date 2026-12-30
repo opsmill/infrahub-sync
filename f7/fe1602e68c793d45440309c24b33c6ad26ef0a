@@ -1,0 +1,21 @@
+infrahub_sync/service/bootstrap.py
+  s_05dd48a5075e61::t_04fab85810e06c 388
+tests/service/test_setup_at_start.py
+  s_05dd48a5075e61::t_d4aa4ee5949d04 1022-1041
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f7fe1602e68c793d45440309c24b33c6ad26ef0a",
+  "prompts": {},
+  "sessions": {
+    "s_05dd48a5075e61": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-aimpl-review-46c0b29338077a1a",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
