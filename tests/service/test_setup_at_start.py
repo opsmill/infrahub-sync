@@ -1019,6 +1019,26 @@ def test_a_session_that_is_lost_during_the_write_has_the_family_of_the_lock(
     assert "Traceback" not in caplog.text
 
 
+def test_a_fault_of_the_check_is_not_reported_as_a_lost_session(
+    database: SetupDatabase, services: _Services, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The session gives each error of PostgreSQL as `ProductStoreProviderError`; another error is a fault of the code."""
+    del database, services
+    run_statement = bootstrap._run_statement
+
+    def fail_the_check(connection: DBAPIConnection, statement: str) -> object:
+        if statement == "SELECT 1":
+            raise TypeError
+        return run_statement(connection, statement)
+
+    monkeypatch.setattr(bootstrap, "_run_statement", fail_the_check)
+
+    with caplog.at_level("DEBUG"), pytest.raises(TypeError):
+        ensure_setup("team-pool")
+
+    assert "the PostgreSQL session of the setup lock was lost" not in caplog.text
+
+
 # --- The settings of a setup -------------------------------------------------
 
 

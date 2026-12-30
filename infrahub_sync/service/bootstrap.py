@@ -385,7 +385,7 @@ def _require_setup_lock(connection: DBAPIConnection) -> None:
     """
     try:
         _run_statement(connection, "SELECT 1")
-    except Exception:  # noqa: BLE001  # pylint: disable=broad-exception-caught
+    except ProductStoreProviderError:
         raise _session_lost() from None
 
 
