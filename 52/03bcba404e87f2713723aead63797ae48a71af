@@ -1,0 +1,54 @@
+docs/docs/deploy/install/container-image.mdx
+  s_5bf492f491c7ad::t_a5bf49c9f7e8ac 6-7,11,84-85,88,132,137
+docs/docs/deploy/troubleshoot.mdx
+  s_5bf492f491c7ad::t_302866aa4dfe8c 62,64-75,77,81-84,86-87,89-91,95-130,133-134,139-140,144-147,154-177,179,183-188,194,215-218,223-225
+  s_5bf492f491c7ad::t_7229033e594367 178,219-221
+  s_5bf492f491c7ad::t_5ee8594eaeaeb6 189-193
+  s_5bf492f491c7ad::t_f09486157fbc32 143,180-182
+  s_5bf492f491c7ad::t_15ab41c09d80f9 222
+docs/docs/deploy/maintain/upgrade.mdx
+  s_5bf492f491c7ad::t_e2bf3deef31d56 41-42,49-51,53-58,151-191,213-215,217-221,337-340
+tests/compose/test_documentation.py
+  s_5bf492f491c7ad::t_d954fd471b72e1 504-505,512
+  s_5bf492f491c7ad::t_74ec447c51dbae 502-503,506-511,513-547
+docs/docs/introduction/architecture.mdx
+  s_5bf492f491c7ad::t_e174e9a660aa91 8,33
+docs/docs/deploy/observe/logs.mdx
+  s_5bf492f491c7ad::t_e174e9a660aa91 129-134,159,165-173
+docs/docs/deploy/install/overview.mdx
+  s_5bf492f491c7ad::t_a5bf49c9f7e8ac 6,12,14
+docs/docs/deploy/install/private-ca.mdx
+  s_5bf492f491c7ad::t_a5bf49c9f7e8ac 3,21,49-50,53,59,65,81,105-106
+docs/docs/deploy/install/install.mdx
+  s_5bf492f491c7ad::t_d96bf95e883478 102,104-106,109,376-378
+  s_5bf492f491c7ad::t_0e04c548dd4d15 67,96,107,113-150,239-242,323,350-358,361,363,375,379
+  s_5bf492f491c7ad::t_52d130fd3b298d 108
+docs/docs/deploy/observe/health.mdx
+  s_5bf492f491c7ad::t_e174e9a660aa91 94,146
+docs/docs/deploy/install/configure.mdx
+  s_5bf492f491c7ad::t_a5bf49c9f7e8ac 332-333,338,344,347,350-353
+  s_5bf492f491c7ad::t_069d493c8961d4 354
+docs/docs/reference/service-settings.mdx
+  s_5bf492f491c7ad::t_e174e9a660aa91 26,35,40,96,134,167,173
+  s_5bf492f491c7ad::t_d954fd471b72e1 105
+docs/docs/development-stack.mdx
+  s_5bf492f491c7ad::t_e174e9a660aa91 207,214-236,264-266,284-286,288
+docs/docs/deploy/install/adapters.mdx
+  s_5bf492f491c7ad::t_a5bf49c9f7e8ac 463,465
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5203bcba404e87f2713723aead63797ae48a71af",
+  "prompts": {},
+  "sessions": {
+    "s_5bf492f491c7ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a919adc9-ec08-4a63-bc14-6111033c03d0",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
