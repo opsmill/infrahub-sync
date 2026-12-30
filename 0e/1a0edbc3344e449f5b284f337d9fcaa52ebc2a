@@ -1,0 +1,35 @@
+dev/specs/041-remove-sync-bootstrap/research.md
+  s_5bf492f491c7ad::t_471e8b283baa8d 365-376,387-411
+dev/adr/0077-the-sync-api-sets-up-its-own-deployment-when-it-starts.md
+  s_05dd48a5075e61::t_5cce61a66ed005 98-100
+dev/specs/041-remove-sync-bootstrap/contracts/start-sequence.md
+  s_05dd48a5075e61::t_725e6beb4cfbdd 37-39
+dev/specs/041-remove-sync-bootstrap/plan.md
+  s_05dd48a5075e61::t_6a650e4b3ff76f 113-114
+dev/specs/041-remove-sync-bootstrap/spec.md
+  s_05dd48a5075e61::t_cc6d5ab84ed179 135-137,404
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0e1a0edbc3344e449f5b284f337d9fcaa52ebc2a",
+  "prompts": {},
+  "sessions": {
+    "s_05dd48a5075e61": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-aimpl-review-46c0b29338077a1a",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_5bf492f491c7ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a919adc9-ec08-4a63-bc14-6111033c03d0",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
