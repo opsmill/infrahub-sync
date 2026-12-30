@@ -227,7 +227,8 @@ In two cases, `dev.start` is not enough:
   again, and `sync-worker` stops when its work pool does not exist.
 
 In both cases, run `dev.deps` first. It runs the whole setup for the version of your checkout,
-whatever version set up the stack before:
+whatever version set up the stack before. When you started the stack with `--preset` or
+`--infrahub-network`, give both tasks the same option:
 
 ```bash
 uv run invoke dev.deps
