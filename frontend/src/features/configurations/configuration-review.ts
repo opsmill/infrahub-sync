@@ -357,6 +357,21 @@ export function refusalMessage(error: unknown): string | undefined {
   return message.charAt(0).toUpperCase() + message.slice(1);
 }
 
+/** The Sync API error code of a check refused because the account has too many that have not ended. */
+const DESTINATION_CHECK_LIMIT = "destination-check-limit";
+
+/**
+ * Why a destination check did not start and what to do, when the account already has as many
+ * destination checks as it can have; nothing for any other error. The review step shows it with
+ * "Validate again", because the same check can start once another one ends.
+ */
+export function checkLimitText(error: unknown): string | undefined {
+  if (!isEnvelope(error) || error.error.code !== DESTINATION_CHECK_LIMIT) return undefined;
+  const limit = error.error.details?.limit;
+  const count = typeof limit === "number" ? limit : "too many";
+  return `Your account already has ${count} destination checks that have not ended. A check that a newer one replaced also counts until it ends. Wait for one to end, then press Validate again.`;
+}
+
 /** True when the Sync API refused the request because the account lacks publishing rights. */
 export const isPublishingRefusal = (error: unknown): boolean =>
   isEnvelope(error) && error.error.status === 403;

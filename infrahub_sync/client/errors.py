@@ -81,6 +81,20 @@ def configuration_name_in_use_message(name: str, config_id: str) -> str:
     )
 
 
+# The refusal of a destination check while the account has as many as it can have. The Sync API and the CLI
+# write the same message: the client keeps no message text of an answer, so the CLI rebuilds it from the
+# refusal's ``details``.
+DESTINATION_CHECK_LIMIT = "destination-check-limit"
+
+
+def destination_check_limit_message(limit: int) -> str:
+    """Return the message of a ``destination-check-limit`` refusal."""
+    return (
+        f"this account already has {limit} destination checks that have not ended (a replaced check counts "
+        "until its flow run ends); wait for one to end, then start the check again"
+    )
+
+
 class APIError(SyncClientError):
     """Expose safe machine fields from a general API refusal."""
 

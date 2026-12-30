@@ -133,7 +133,8 @@ _CHECK_CONFIGURATION_OPERATION = "check_configuration"
 _DIGEST = re.compile(r"sha-256=(?P<digest>[0-9a-f]{64})")
 # 413 is the answer of the adapter registration to a file above the limit of the deployment.
 _ERROR_STATUSES = frozenset({401, 403, 404, 409, 410, 413, 422, 503})
-_CONFIG_ERROR_STATUSES = _ERROR_STATUSES | {400}
+# 429 refuses a destination check of an account that has as many as it can have.
+_CONFIG_ERROR_STATUSES = _ERROR_STATUSES | {400, 429}
 _MAX_JSON_BYTES = 16 * 1024 * 1024
 # Twice the size limit of a saved plan (`MAX_BUNDLE_BYTES` in `infrahub_sync/product_store/bundle.py`): the
 # answer also writes the empty fields of each operation, which the saved plan omits.
@@ -578,6 +579,9 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         returned. The calling account needs permission to manage configurations.
 
         Raises:
+            APIError: the Sync API refused the request, with the code ``destination-check-limit`` when the
+                account already has as many destination checks that have not ended as it can have. The
+                method does not send the request again.
             DestinationCheckPendingError: the job did not end before the wait ended.
             DestinationCheckFailedError: the job ended without a result.
         """
@@ -621,6 +625,9 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         succeeded. The calling account needs permission to manage configurations.
 
         Raises:
+            APIError: the Sync API refused the request, with the code ``destination-check-limit`` when the
+                account already has as many destination checks that have not ended as it can have. The
+                method does not send the request again.
             DestinationCheckPendingError: the job did not end before the wait ended.
             DestinationCheckFailedError: the job ended without a result.
         """

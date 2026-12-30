@@ -46,6 +46,7 @@ import {
   blockingNamesake,
   checkedAgainst,
   checkedCredential,
+  checkLimitText,
   declaredContent,
   defaultBranch,
   isAbort,
@@ -84,8 +85,12 @@ import { MappingDetail } from "./detail-mapping-panel";
  */
 export type ReviewTarget = { kind: "version"; configId: string } | { kind: "configuration" };
 
-/** A branch typed in the field is checked once typing stops for this long. */
-const BRANCH_CHECK_DELAY_MS = 600;
+/**
+ * A branch typed in the field is checked once typing stops for this long. Each check starts a job
+ * of a sync worker, which takes several seconds to end, and an account can have only a few of them
+ * at a time. So a short pause between two keys must not start one.
+ */
+const BRANCH_CHECK_DELAY_MS = 1500;
 
 /**
  * The request body. `document` is the text of the dropped file that the review step checked, so
@@ -646,7 +651,11 @@ export function ConfigurationReview({
             branch={hasBranches ? effectiveBranch : undefined}
             validating={validating}
             pendingText={queued && result === undefined ? pendingCheckText(jobData) : undefined}
-            failedText={jobData?.state === "failed" ? (jobData.message ?? undefined) : undefined}
+            failedText={
+              jobData?.state === "failed"
+                ? (jobData.message ?? undefined)
+                : checkLimitText(checkError)
+            }
             failed={checkFailed}
             refusal={refusal}
             locked={sent !== undefined}
@@ -734,7 +743,7 @@ function CheckFailed({
 }: {
   onRetry: () => void;
   locked?: boolean;
-  /** Why a destination check job failed, as the Sync API says it. */
+  /** Why the destination check failed or did not start, when that is known. */
   detail?: string;
 }) {
   return (
@@ -779,7 +788,7 @@ export function ValidationResult({
   /** What a destination check job that has not ended shows instead of the validating text (spec 036). */
   pendingText?: string;
   failed: boolean;
-  /** The message of a destination check job that failed, which holds no text of the destination. */
+  /** Why the check failed: the message of its job, with no text of the destination, or why it did not start. */
   failedText?: string;
   refusal?: string;
   locked: boolean;

@@ -37,6 +37,7 @@ Where you read a finding depends on the interface:
     - With `--branch <name>`, the check reads that branch of an Infrahub destination.
     - With `--destination` and no branch, the check reads the branch that `destination.settings.branch` names, or `main`. A destination without branches is read without a branch, and the permission and `source` and `owner` checks, which need a branch, do not run.
     - A validation with neither option reads no destination and sends no request to it.
+    - When the account already has five validations of this kind that have not ended, the Sync API refuses the next one with HTTP `429` and the code `destination-check-limit`, and returns no findings. See [Limit on the destination checks of one account](./sync-http-api.mdx#destination-check-limit).
 - Omissions and optional features have their own codes (3 codes).
 
 Registration validates before it stores anything, so a refused registration stores no version. Validating a registered version checks it against the adapters that are installed now, so validation can return findings for a version that registration accepted earlier.

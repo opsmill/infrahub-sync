@@ -27,17 +27,21 @@ pytest.importorskip("fastapi")
 pytest.importorskip("prefect")
 pytest.importorskip("cryptography")
 
+import httpx
 from pydantic import SecretStr
+from typer.testing import CliRunner
 
 from infrahub_sync.account_roles import Role
 from infrahub_sync.adapter_files.declaration import parse_declaration
+from infrahub_sync.cli import app
+from infrahub_sync.client import SyncClient
 from infrahub_sync.configuration import capabilities as capabilities_module
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 from infrahub_sync.configuration.models import ValidationFinding
 from infrahub_sync.configuration.schema_validation import DestinationSchemaOptions
 from infrahub_sync.product_store import configs
 from infrahub_sync.product_store.claim_proof import CLAIM_HEADER
-from infrahub_sync.product_store.destination_checks import CHECK_CLAIM_SECONDS
+from infrahub_sync.product_store.destination_checks import CHECK_ACCOUNT_LIMIT, CHECK_CLAIM_SECONDS
 from infrahub_sync.product_store.models import AuditEvent
 from infrahub_sync.service import destination_check_job
 from infrahub_sync.service.auth import apply_worker_account
@@ -165,6 +169,23 @@ class Checks:
 
     def read(self, check_id: str, token: str = ADMIN_TOKEN) -> Response:
         return self.api.client.get(f"/configs/checks/{check_id}", headers=bearer(token))
+
+    def ask(self, route: str, params: dict[str, str] | None = None, token: str = ADMIN_TOKEN) -> Response:
+        """Validate the unregistered sync configuration or its registered version, as ``route`` says."""
+        validate = self.check_configuration if route == "configuration" else self.validate_version
+        return validate(params, token=token)
+
+    def fill(self, route: str = "version", token: str = ADMIN_TOKEN) -> list[str]:
+        """Start as many checks as one account can have, each a repetition of the first, and return their identifiers."""
+        answers = [self.ask(route, {"branch": "main"}, token=token) for _ in range(CHECK_ACCOUNT_LIMIT)]
+        assert [answer.status_code for answer in answers] == [202] * CHECK_ACCOUNT_LIMIT
+        return [answer.json()["check_id"] for answer in answers]
+
+    def stored(self) -> list[tuple[str, str, str | None]]:
+        """Return the identifier, the state and the failure of every stored check."""
+        with cast("Any", self.api.store._records)._reading() as cursor:
+            cursor.execute("SELECT check_id, state, failure FROM destination_check_jobs ORDER BY check_id")
+            return [tuple(row) for row in cursor.fetchall()]
 
     def claim(self, check_id: str, proof: SecretStr) -> None:
         assert self.api.store.claim_destination_check(
@@ -393,6 +414,111 @@ def test_an_error_that_is_not_one_of_the_orchestrator_is_not_reported_as_one(
 
     # The defect reaches the handler of unhandled errors, not the refusal of an unreachable orchestrator.
     assert response.json()["error"]["code"] == "service-unavailable"
+
+
+# --- the limit of one account ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("params", [{"branch": "main"}, {"destination": "true"}], ids=["branch", "destination"])
+@pytest.mark.parametrize("route", ["configuration", "version"])
+def test_a_check_past_the_limit_of_the_account_is_refused_and_changes_nothing(
+    checks: Checks, route: str, params: dict[str, str]
+) -> None:
+    """The repeated checks replaced each other, but the flow run of each one still starts, so each one counts."""
+    started = checks.fill(route)
+    before = checks.stored()
+    assert {state for _check_id, state, _failure in before} == {"queued", "failed"}
+
+    refused = checks.ask(route, params)
+
+    assert refused.status_code == 429
+    assert refused.json() == {
+        "error": {
+            "code": "destination-check-limit",
+            "message": (
+                "this account already has 5 destination checks that have not ended (a replaced check counts until "
+                "its flow run ends); wait for one to end, then start the check again"
+            ),
+            "status": 429,
+            "run_id": None,
+            "mutation_id": None,
+            "details": {"limit": 5},
+        }
+    }
+    assert [submitted["check_id"] for submitted in checks.submitted] == started
+    assert checks.stored() == before
+    assert checks.read(started[-1]).json()["state"] == "queued"
+
+
+@pytest.mark.parametrize("command", ["check", "validate"])
+def test_the_cli_prints_the_message_that_the_sync_api_answered(checks: Checks, tmp_path: Path, command: str) -> None:
+    """The CLI rebuilds the message from the answer of the test API, because the client keeps no message text."""
+    version = checks.version()
+    checks.fill()
+    answers: list[Response] = []
+
+    def forward(request: httpx.Request) -> httpx.Response:
+        answer = checks.api.client.request(
+            request.method,
+            request.url.path.removeprefix("/api"),
+            headers=request.headers,
+            params=dict(request.url.params),
+            content=request.content,
+        )
+        answers.append(answer)
+        return httpx.Response(answer.status_code, headers=answer.headers, content=answer.content)
+
+    sync_configuration = tmp_path / "sync-configuration.yml"
+    sync_configuration.write_text(json.dumps(_sync_configuration()), encoding="utf-8")
+    subject = [str(sync_configuration)] if command == "check" else [version["config_id"], "1"]
+    client = SyncClient("https://sync.test", ADMIN_TOKEN, transport=httpx.MockTransport(forward))
+
+    result = CliRunner().invoke(app, ["configs", command, *subject, "--branch", "main"], obj={"client": client})
+
+    assert result.exit_code == 1, result.output
+    assert answers[-1].status_code == 429
+    assert f"message: {answers[-1].json()['error']['message']}" in result.output.splitlines()
+
+
+@pytest.mark.parametrize("route", ["configuration", "version"])
+def test_a_validation_that_asks_for_no_destination_check_answers_at_the_limit(checks: Checks, route: str) -> None:
+    checks.fill()
+    assert checks.ask(route, {"branch": "main"}).status_code == 429
+
+    assert checks.ask(route).status_code == 200
+    assert checks.ask(route, {"destination": "false"}).status_code == 200
+
+
+def test_the_checks_of_one_account_do_not_refuse_the_check_of_another(checks: Checks) -> None:
+    checks.fill()
+
+    assert checks.validate_version({"branch": "main"}).status_code == 429
+    assert checks.validate_version({"branch": "main"}, token=checks.api.token("alice")).status_code == 202
+
+
+def test_a_check_whose_submission_failed_does_not_count(checks: Checks, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def refuse(  # noqa: RUF029 - it replaces an asynchronous method.
+        _self: object, parameters: dict[str, object], *, idempotency_key: str
+    ) -> Submission:
+        del parameters, idempotency_key
+        msg = "the orchestrator is down"
+        raise ConnectionError(msg)
+
+    with monkeypatch.context() as patcher:
+        patcher.setattr(account_api.Orchestration, "submit", refuse)
+        answers = [checks.validate_version({"branch": "main"}).status_code for _ in range(CHECK_ACCOUNT_LIMIT + 1)]
+
+    assert answers == [503] * (CHECK_ACCOUNT_LIMIT + 1)
+    assert checks.validate_version({"branch": "main"}).status_code == 202
+
+
+def test_the_openapi_document_declares_the_refusal_at_the_limit(checks: Checks) -> None:
+    paths = checks.api.client.get("/openapi.json").json()["paths"]
+
+    for path in ("/configs/validate", "/configs/{config_id}/versions/{registry_version}/validate"):
+        refusal = paths[path]["post"]["responses"]["429"]
+        assert refusal["content"]["application/json"]["schema"] == {"$ref": "#/components/schemas/ErrorEnvelope"}
+        assert "destination-check-limit" in refusal["description"]
 
 
 # --- the state of a job ----------------------------------------------------------------------
@@ -909,6 +1035,47 @@ def test_a_job_that_is_not_queued_is_not_checked_again(
 
     assert outcome.is_failed()
     assert called == []
+
+
+def test_the_flow_run_of_a_check_that_was_replaced_before_its_claim_frees_its_place(
+    checks: Checks, flow_worker: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = checks.fill()[0]
+    called: list[object] = []
+    monkeypatch.setattr(flow_worker, "run_destination_check", lambda *args, **_kwargs: called.append(args))
+    assert checks.validate_version({"branch": "main"}).status_code == 429
+
+    outcome = flow_worker._destination_check(first, "destination-check", run_id=None, schedule_id=None, secrets=[])
+
+    assert outcome.is_failed()
+    assert called == []
+    assert checks.read(first).json()["failure"] == "replaced"
+    assert checks.validate_version({"branch": "main"}).status_code == 202
+    # One flow run ended, so one more check is accepted, and not two.
+    assert checks.validate_version({"branch": "main"}).status_code == 429
+
+
+def test_the_flow_run_of_a_check_that_is_replaced_during_its_read_frees_its_place(
+    checks: Checks, flow_worker: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = checks.validate_version({"branch": "main"}).json()["check_id"]
+    during_the_read: list[int] = []
+
+    def run(*_args: object, **_kwargs: object) -> dict[str, Any]:
+        during_the_read.extend(
+            checks.validate_version({"branch": "main"}).status_code for _ in range(CHECK_ACCOUNT_LIMIT)
+        )
+        return {"findings": [], "destination_read": "read", "destination_schema_fingerprint": None}
+
+    monkeypatch.setattr(flow_worker, "run_destination_check", run)
+
+    outcome = flow_worker._destination_check(first, "destination-check", run_id=None, schedule_id=None, secrets=[])
+
+    # The first check was replaced while its flow run read, and counted until the flow run ended.
+    assert during_the_read == [202] * (CHECK_ACCOUNT_LIMIT - 1) + [429]
+    assert outcome.is_failed()
+    assert checks.read(first).json()["failure"] == "replaced"
+    assert checks.validate_version({"branch": "main"}).status_code == 202
 
 
 def test_a_flow_run_of_a_check_with_a_run_is_refused(checks: Checks, flow_worker: ModuleType) -> None:
