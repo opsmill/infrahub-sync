@@ -377,6 +377,16 @@ class ServicenowWriter:
 
         self._run(adopt, [[part] for part in chunks(records, RELATION_ROWS)])
 
+    def relations_of(self, sys_ids: Iterable[str], side: str, name: str) -> list[dict[str, Any]]:
+        """Return the CI relationships of one type that have any of these CIs on one side."""
+        found: list[dict[str, Any]] = []
+
+        def read(part: Sequence[str]) -> None:
+            found.extend(self.relations(*((part, ()) if side == "parent" else ((), part)), name=name))
+
+        self._run(read, [[part] for part in chunks(sorted(sys_ids), RELATION_ROWS)])
+        return found
+
     def relations(self, parents: Iterable[str], children: Iterable[str], name: str = "") -> list[dict[str, Any]]:
         """Return the CI relationships from any of `parents` to any of `children`, or to any CI when one is empty."""
         conditions = [

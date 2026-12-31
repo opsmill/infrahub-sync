@@ -988,6 +988,14 @@ def test_a_move_that_stopped_halfway_is_completed_by_the_next_sync(lab: Lab) -> 
     assert not changes(lab.diff())
 
 
+def test_a_move_is_found_when_a_query_selects_the_ports(lab: Lab) -> None:
+    lab.options(PORT)["query"] = "sys_class_name=cmdb_ci_network_adapter"
+    _moved_port(lab)
+    lab.sync()
+    assert _owners(lab) == {"sw2"}
+    assert not changes(lab.diff())
+
+
 def test_a_move_is_found_when_the_reference_field_was_cleared(lab: Lab) -> None:
     _moved_port(lab)
     lab.instance.named("cmdb_ci_network_adapter", "eth0")["cmdb_ci"] = ""

@@ -286,18 +286,23 @@ class ServicenowAdapter(DiffSyncMixin, Adapter):
                     continue  # another kind of link between the same records
                 rows[row[link.option.match]][row[link.option.value]].append(row["sys_id"])
             plan.link_rows[link.name] = rows
-        self._load_owners(plan)
+        self._load_owners(destination, plan)
         self._load_outside(plan)
 
-    def _load_owners(self, plan: KindPlan) -> None:
+    def _load_owners(self, destination: ServicenowDestination, plan: KindPlan) -> None:
         """Read the CI relationships that give the CIs of a kind their owner."""
         owner = plan.options.owner
         if owner is None or not plan.ire:
             return
         owned = "child" if owner.side == "parent" else "parent"
-        query = f"type.name={owner.relation}^{owned}.sys_class_nameINSTANCEOF{plan.table}"
+        if plan.options.query:
+            # The class can hold many more CIs than the query selects.
+            rows = destination.writer.relations_of(plan.rows, owned, owner.relation)
+        else:
+            query = f"type.name={owner.relation}^{owned}.sys_class_nameINSTANCEOF{plan.table}"
+            rows = self.client.read(TableRead(table=RELATIONS, query=query, required={"parent", "child"}))
         owners: dict[str, dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))
-        for row in self.client.read(TableRead(table=RELATIONS, query=query, required={"parent", "child"})):
+        for row in rows:
             owners[str(row.get(owned) or "")][str(row.get(owner.side) or "")].append(row["sys_id"])
         plan.owner_rows = owners
 
