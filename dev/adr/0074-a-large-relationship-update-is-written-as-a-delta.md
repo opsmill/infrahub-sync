@@ -1,6 +1,7 @@
 # 74. A large relationship update is written as a delta
 
-**Status**: Accepted; amended by [ADR 0075](0075-a-planned-write-is-a-create-or-an-update-sent-in-groups.md)
+**Status**: Accepted; amended by [ADR 0075](0075-a-planned-write-is-a-create-or-an-update-sent-in-groups.md) and
+[ADR 0078](0078-an-import-writes-the-relationship-form-that-the-server-takes.md)
 **Date**: 2026-12-10
 **Source**: measurements of the planned-write path against a simulated GraphQL server, and the live test
 `tests/integration/test_infrahub_large_relationship_integration.py` against the local development
@@ -65,3 +66,12 @@ through the same request path as a group. An operation counts as applied only wh
 answered without an error. The body above is unchanged; where it describes the upsert of an update, read `<Kind>Update`. A create is
 sent as `<Kind>Create` (ADR 0075) with its relationships in full and is never followed by a delta; a create
 that a resume sends as `<Kind>Update` with the id of a node it found is an update here.
+
+## Amendment, 2026-12-31: an owner no longer causes a delta
+
+[ADR 0078](0078-an-import-writes-the-relationship-form-that-the-server-takes.md) removes the owner from every update. An
+update therefore reads the node's current peers, and writes a delta, only when its relationships have 10 or more peers to
+find. An import that names an owner now sends the full peer list of a smaller relationship in its `<Kind>Update`.
+`RelationshipAdd` carries the source and the protection of each edge, and no owner. The two delta mutations have the same
+form on Infrahub 1.12 and 1.13. The body above is unchanged; where it says that an import that names an owner reads the
+current peers, or that the delta sends an owner, this amendment takes precedence.
