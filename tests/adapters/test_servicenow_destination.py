@@ -10,7 +10,7 @@ import requests
 from diffsync import Adapter, DiffSyncModel
 from diffsync.enum import DiffSyncFlags
 
-from infrahub_sync import DiffSyncModelMixin, SyncConfig
+from infrahub_sync import DiffSyncModelMixin, SyncConfig, SyncInstance
 from infrahub_sync.adapters import servicenow_client, servicenow_writer
 from infrahub_sync.adapters.servicenow import ServicenowAdapter, ServicenowModel
 from infrahub_sync.adapters.servicenow_client import ServicenowError
@@ -21,6 +21,7 @@ from infrahub_sync.adapters.servicenow_destination import (
     prefix_length,
     servicenow_datetime,
 )
+from infrahub_sync.potenda import Potenda
 
 from .servicenow_fakes import CREDENTIALS, URL
 from .servicenow_instance import FakeInstance, respond
@@ -687,3 +688,67 @@ def test_a_source_refuses_the_options_of_a_destination(lab: Lab) -> None:
     config = SyncConfig.model_validate(lab.config)
     with pytest.raises(ValueError, match="can only be used when ServiceNow is the destination"):
         ServicenowAdapter(target="source", adapter=config.destination, config=config)
+
+
+# --- The modes of the sync engine
+
+
+def _tiers(lab: Lab) -> Potenda:
+    adapter = lab.adapter()
+    config = SyncInstance(**adapter.config.model_dump(), directory="")
+    engine = Potenda(source=lab.source, destination=adapter, config=config, top_level=list(CONFIG["order"]))
+    engine.flags = lab.flags
+    engine.tiers = [{SITE, USER}, {DEVICE, GROUP}, {PORT}]
+    engine.load_both_sides = lambda: None  # both sides are loaded
+    return engine
+
+
+def test_a_sync_in_tiers_writes_the_same_records(lab: Lab) -> None:
+    lab.small_inventory()
+    _tiers(lab).sync_in_tiers(parallel=True)
+    device = lab.instance.named("cmdb_ci_netgear", "sw1")
+    assert device["location"] == lab.instance.named("cmn_location", "Paris")["sys_id"]
+    assert {row["cmdb_ci"] for row in lab.instance.rows("cmdb_ci_network_adapter").values()} == {device["sys_id"]}
+    assert len(lab.instance.rows("sys_user_grmember")) == 2
+    assert not changes(lab.diff())
+
+
+def test_a_sync_in_tiers_finds_the_problems_of_every_tier_before_any_write(lab: Lab) -> None:
+    lab.small_inventory()
+    lab.node(PORT, name="eth0", device="nosuch")
+    with pytest.raises(ServicenowError, match="nothing was written"):
+        _tiers(lab).sync_in_tiers(parallel=True)
+    assert not lab.instance.calls
+
+
+def test_a_deleted_device_and_its_ports_are_deleted_in_tiers(lab: Lab) -> None:
+    lab.small_inventory()
+    lab.options(PORT)["id_field"] = "correlation_id"
+    lab.sync()
+    for kind in (DEVICE, PORT):
+        lab.options(kind)["unmatched"] = {"action": "delete"}
+        for item in list(lab.source.get_all(kind)):
+            lab.source.remove(item)
+    _tiers(lab).sync_in_tiers(parallel=True)
+    assert not lab.instance.rows("cmdb_ci")
+
+
+def test_a_node_that_is_skipped_is_not_a_node_that_is_gone(lab: Lab) -> None:
+    lab.small_inventory()
+    lab.sync()
+    lab.settings()["unresolved_references"] = "skip"
+    lab.options(DEVICE)["unmatched"] = {"action": "delete"}
+    lab.get(DEVICE, "sw1").site = "Atlantis"
+    lab.sync()
+    assert lab.instance.named("cmdb_ci_netgear", "sw1")
+    assert len(lab.instance.rows("cmdb_ci_network_adapter")) == 2
+
+
+def test_a_node_that_refers_to_a_skipped_node_is_skipped_too(lab: Lab) -> None:
+    lab.settings()["unresolved_references"] = "skip"
+    lab.node(SITE, name="a", parent="b")
+    lab.node(SITE, name="b", parent="Atlantis")
+    lab.node(DEVICE, name="sw1", site="a")
+    lab.node(PORT, name="eth0", device="sw1")
+    lab.sync()
+    assert not lab.instance.calls

@@ -204,6 +204,9 @@ class ServicenowAdapter(DiffSyncMixin, Adapter):
         self._needed: dict[int, set[str]] = {}
         # For each kind of a destination, the unique ids that a diff can name.
         self._known: dict[str, set[str]] = {}
+        # The kinds of a destination whose rows are read, and those that a diff compared.
+        self._rows_read: set[str] = set()
+        self._compared: set[str] | None = None
         # The kinds that dropped a reference to a sys_id, to tell when the record is loaded later.
         self._dropped: dict[str, list[str]] = defaultdict(list)
         self._check_order()
@@ -262,6 +265,7 @@ class ServicenowAdapter(DiffSyncMixin, Adapter):
             )
             raise ValueError(msg)
         plan.rows = {row["sys_id"]: row for row in self._records(plan.table, plan.options.query)}
+        self._rows_read.add(model_name)
         for link in plan.links:
             rows: dict[str, dict[str, str]] = defaultdict(dict)
             for row in self._records(link.option.table, link.option.query):
@@ -283,7 +287,12 @@ class ServicenowAdapter(DiffSyncMixin, Adapter):
         if destination is None:
             return super().diff_from(source, **arguments)
         kinds = [kind for kind in destination.plans if kind in self.top_level]
-        destination.prepare(source, kinds)
+        if self._compared is None or self._compared.intersection(kinds):
+            # `--parallel` compares and writes some kinds at a time. Prepare all of them at the first
+            # diff, so a problem in the last kind is found before the first write.
+            destination.prepare(source, [kind for kind in destination.plans if kind in self._rows_read])
+            self._compared = set()
+        self._compared.update(kinds)
         for kind in kinds:
             self._show_matched(destination, source, kind)
         if any(destination.gone[kind] for kind in kinds):

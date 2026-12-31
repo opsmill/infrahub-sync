@@ -47,6 +47,10 @@ logger = structlog.get_logger(__name__)
 SHOWN_PROBLEMS = 20
 
 
+def _local_id(node: DiffSyncModel) -> str:
+    return str(getattr(node, "local_id", None) or "")
+
+
 def infrahub_id(kind: str, node_id: str) -> str:
     """Return what `id_field` holds.
 
@@ -253,6 +257,9 @@ class ServicenowDestination:
         self.sys_ids: dict[PeerRef, str] = {}
         self.refs: dict[str, PeerRef] = {}
         self._nodes: dict[str, dict[str, DiffSyncModel]] = {}
+        # The nodes that `unresolved_references: skip` leaves out, and those that miss a peer.
+        self._skipped: set[PeerRef] = set()
+        self._incomplete: dict[str, set[str]] = defaultdict(set)
         self.changes: dict[PeerRef, Change] = {}
         self.gone: dict[str, list[str]] = {}  # for each kind, the records whose node is gone
         self._queue: list[Change] = []
@@ -275,7 +282,7 @@ class ServicenowDestination:
             plan = self.plans.get(kind)
             if plan is None:
                 continue
-            changes = list(self._planned(plan, problems))
+            changes = self._plan_nodes(plan, problems)
             self._match(plan, changes, problems)
             for change in changes:
                 self.changes[change.ref] = change
@@ -295,10 +302,28 @@ class ServicenowDestination:
         msg = f"ServiceNow: {summary}:\n{lines}{more}"
         raise kind(msg)
 
+    def _plan_nodes(self, plan: KindPlan, problems: list[str]) -> list[Change]:
+        """Plan every node of a kind, also after a node that the plan refers to was left out."""
+        while True:
+            skipped = len(self._skipped)
+            found: list[str] = []
+            changes = list(self._planned(plan, found))
+            if len(self._skipped) == skipped:
+                break
+        problems.extend(found)
+        incomplete = self._incomplete[plan.kind]
+        if incomplete:
+            logger.warning(
+                "Infrahub nodes refer to nodes that are not part of this sync",
+                model=plan.kind,
+                nodes=len(incomplete),
+                action=plan.options.unresolved_references or self.unresolved,
+            )
+        return changes
+
     def _planned(self, plan: KindPlan, problems: list[str]) -> Iterator[Change]:
         """Compute the ServiceNow fields of every node of a kind."""
         unresolved = plan.options.unresolved_references or self.unresolved
-        dropped = 0
         for unique_id, node in self._nodes[plan.kind].items():
             missing: list[str] = []
             cells: dict[str, Cell] = {}
@@ -316,15 +341,16 @@ class ServicenowDestination:
                 problems.append(f"{plan.kind} {unique_id}: {exc}")
                 continue
             if missing:
-                dropped += 1
+                self._incomplete[plan.kind].add(unique_id)
                 if unresolved == "fail":
                     problems.append(
                         f"{plan.kind} {unique_id}: refers to {', '.join(missing[:3])}, not part of this sync"
                     )
                     continue
                 if unresolved == "skip":
+                    self._skipped.add(PeerRef(plan.kind, unique_id))
                     continue
-            native_id = str(getattr(node, "local_id", None) or "")
+            native_id = _local_id(node)
             if plan.options.id_field:
                 if not native_id:
                     problems.append(
@@ -342,13 +368,6 @@ class ServicenowDestination:
                 and not column.values
             )
             yield Change(plan, PeerRef(plan.kind, unique_id), native_id, cells, owner, links, numeric)
-        if dropped:
-            logger.warning(
-                "Infrahub nodes refer to nodes that are not part of this sync",
-                model=plan.kind,
-                nodes=dropped,
-                action=unresolved,
-            )
 
     def _cell(self, column: Column, node: DiffSyncModel, missing: list[str]) -> Cell:
         if column.template is not None:
@@ -383,7 +402,7 @@ class ServicenowDestination:
                     f"the peer '{unique_id}' can be a node of {' or '.join(found)}, because both have these identifiers"
                 )
                 raise ValueError(msg)
-            if found:
+            if found and PeerRef(found[0], unique_id) not in self._skipped:
                 peers.append(PeerRef(found[0], unique_id))
             else:
                 missing.append(f"{reference} '{unique_id}'")
@@ -597,10 +616,13 @@ class ServicenowDestination:
         self.gone[plan.kind] = []
         if options.action == "keep" or not plan.options.id_field:
             return
+        # A node can be in Infrahub and have no planned record: `unresolved_references: skip` leaves it out.
+        present = {infrahub_id(plan.kind, _local_id(node)) for node in self._nodes[plan.kind].values()}
         gone = [
             sys_id
             for sys_id, row in plan.rows.items()
             if sys_id not in self.refs
+            and row.get(plan.options.id_field) not in present
             and str(row.get(plan.options.id_field) or "").startswith(infrahub_id(plan.kind, ""))
             and not (options.set and all(str(row.get(name) or "") == value for name, value in options.set.items()))
         ]
