@@ -168,14 +168,14 @@ def _plan_resource(lineage: dict[str, Any] | None) -> PlanResource:
 def test_the_plan_summary_shows_the_owner_notice_exactly_when_an_owner_is_named(
     owner: dict[str, str] | None, *, notice_shown: bool
 ) -> None:
-    """`runs plan` says the owner setting covers only values the run creates."""
+    """`runs plan` says the owner setting covers only nodes the run creates."""
     client = MagicMock(spec=SyncClient)
     client.get_plan.return_value = _plan_resource(LINEAGE.model_dump(mode="json") | {"owner": owner})
 
     result = CliRunner().invoke(app, ["runs", "plan", RUN_ID], obj={"client": client})
 
     assert result.exit_code == 0, result.output
-    assert OWNER_SCOPE_NOTICE == "The owner setting applies only to values this run creates."
+    assert OWNER_SCOPE_NOTICE == "The owner setting applies only to nodes this run creates."
     assert (OWNER_SCOPE_NOTICE in result.output) is notice_shown, result.output
 
 

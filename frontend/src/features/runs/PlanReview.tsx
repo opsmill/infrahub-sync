@@ -133,14 +133,14 @@ export function PlanFacts({ plan, runBranch }: { plan: Plan; runBranch: string |
               )}
             </dd>
           </Fact>
-          <Fact term="Owner of created values">
+          <Fact term="Owner of created nodes">
             {lineage.owner ? (
               <>
                 <dd>
                   {lineage.owner.name}
                   <span className="text-subtle"> ({lineage.owner.kind})</span>
                 </dd>
-                <Explain>The owner setting applies only to values this run creates.</Explain>
+                <Explain>The owner setting applies only to nodes this run creates.</Explain>
               </>
             ) : (
               <dd>No owner set</dd>

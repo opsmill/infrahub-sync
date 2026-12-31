@@ -365,8 +365,7 @@ export function ApplyDialog({
             <>
               <dt className="text-subtle">Owner</dt>
               <dd className="min-w-0 text-pretty">
-                {plan.lineage.owner.name}. The owner setting applies only to values this run
-                creates.
+                {plan.lineage.owner.name}. The owner setting applies only to nodes this run creates.
               </dd>
             </>
           )}

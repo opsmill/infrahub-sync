@@ -142,9 +142,9 @@ _Resource = TypeVar("_Resource")
 DEFAULT_WAIT_TIMEOUT = 30 * 60.0
 DEFAULT_POLL_INTERVAL = 2.0
 VERBOSITY_MAP = {"quiet": logging.WARNING, "default": logging.INFO, "verbose": logging.DEBUG}
-# Shown in the `runs plan` summary when the saved plan names an owner: the import never
-# changes an existing owner, so the owner setting covers only the values a run creates.
-OWNER_SCOPE_NOTICE = "The owner setting applies only to values this run creates."
+# Shown in the `runs plan` summary when the saved plan names an owner: an update sends no
+# owner, so the owner setting covers only the nodes a run creates.
+OWNER_SCOPE_NOTICE = "The owner setting applies only to nodes this run creates."
 # Shown for an `updated_by` or `updated_at` Infrahub holds no value for.
 NOT_RECORDED = "not recorded"
 _REQUEST_ARG = "request"
@@ -1726,7 +1726,7 @@ def _echo_counts(name: str, counts: Mapping[str, int]) -> None:
 
 
 def _owner_scope_disclosure(plan: PlanResource) -> None:
-    """Say that a named owner covers only the values this run creates, never an existing owner."""
+    """Say that a named owner covers only the nodes this run creates, never the ones it updates."""
     if plan.lineage is not None and plan.lineage.owner is not None:
         typer.echo(OWNER_SCOPE_NOTICE)
 
