@@ -183,10 +183,6 @@ type CoreGenericAccount {
   id: String
 }
 
-type TextAttribute {
-  value: String
-}
-
 input BranchCreateInput {
   description: String
   id: String
