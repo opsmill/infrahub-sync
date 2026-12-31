@@ -1183,3 +1183,35 @@ def test_values_apply_to_each_item_of_a_list(lab: Lab) -> None:
     lab.get(GROUP, "NOC").members = ["c"]
     with pytest.raises(ServicenowError, match="`values` has no ServiceNow value for 'c'"):
         lab.sync()
+
+
+# --- Owners and identifiers that are found in a less direct way
+
+
+def test_an_owner_that_is_a_link_is_replaced_too(lab: Lab) -> None:
+    lab.config["schema_mapping"][4]["mapping"] = "cmdb_ci_network_adapter"
+    lab.field(GROUP, "members")["reference"] = DEVICE
+    lab.options(GROUP)["owner"] = {"field": "members"}
+    lab.options(GROUP)["links"]["members"]["remove"] = True
+    lab.node(DEVICE, name="sw1")
+    lab.node(DEVICE, name="sw2")
+    lab.node(GROUP, name="eth0", members=["sw1"])
+    lab.sync()
+    lab.get(GROUP, "eth0").members = ["sw2"]
+    lab.sync()
+    assert _owners(lab) == {"sw2"}
+    assert not changes(lab.diff())
+
+
+def test_a_node_whose_identifier_is_a_node_of_a_loop_is_written(lab: Lab, monkeypatch: pytest.MonkeyPatch) -> None:
+    mapping = lab.config["schema_mapping"][0]
+    mapping["identifiers"] = ["name", "parent"]
+    mapping["fields"][1] = {"name": "latitude", "mapping": "latitude", "reference": SITE}  # any second reference
+    monkeypatch.setitem(NODES, SITE, _model(_Node, SITE, ("name", "parent"), latitude=None))
+    monkeypatch.setitem(RECORDS, SITE, _model(ServicenowModel, SITE, ("name", "parent"), latitude=None))
+    lab.node(SITE, name="Room", parent="A__")
+    lab.node(SITE, name="A", parent="", latitude="B__")
+    lab.node(SITE, name="B", parent="", latitude="A__")
+    lab.sync()
+    assert lab.instance.named("cmn_location", "Room")["parent"] == lab.instance.named("cmn_location", "A")["sys_id"]
+    assert not changes(lab.diff())
