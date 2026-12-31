@@ -879,7 +879,7 @@ def test_a_source_that_left_nodes_out_deletes_no_record(lab: Lab) -> None:
     lab.sync()
     lab.source.remove(lab.get(DEVICE, "sw1"))
     lab.options(DEVICE)["unmatched"] = {"action": "delete"}
-    lab.source.continue_on_error = True  # ty: ignore[unresolved-attribute]
+    lab.source.continue_on_error = True  # ty: ignore[missing-attribute]
     with pytest.raises(ServicenowError, match="cannot be used with --continue-on-error"):
         lab.sync()
     assert lab.instance.named("cmdb_ci", "sw1")

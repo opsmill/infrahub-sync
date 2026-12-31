@@ -270,9 +270,11 @@ The adapter looks for the record of each node before it writes:
 
 When ServiceNow has several records with the identifiers of one node, the sync stops before it writes, and names them.
 
-ServiceNow then applies its own identification rules to a new configuration item, for example on the serial number. The adapter asks for the result first. When ServiceNow would update the record of another node instead of creating one, the adapter does not write the node, and the error names both.
+ServiceNow then applies its own identification rules to a new configuration item, for example on the serial number. The adapter asks for the result first. When ServiceNow would change an existing record instead of creating one, the adapter does not write the node, because the diff did not show this change. The error names the record. If both are the same device, choose `identifiers` that find it, such as the serial number.
 
-Set `id_field` to a text field that nothing else uses. `correlation_id` exists for every configuration item, but another integration can already use it. `cmn_location` does not have this field.
+Two nodes with the same serial number stop the sync before it writes, because ServiceNow would store them as one record.
+
+Set `id_field` to a text field that nothing else uses. `correlation_id` exists for every configuration item on the test instance, and `cmn_location` does not have it. When the field of a record already holds the ID of another system, the sync stops and does not replace it.
 
 ### CMDB tables and other tables
 
@@ -324,7 +326,10 @@ resources:
 
 ### Links
 
-A field that uses a [link table](#load-relationships-from-a-link-table) adds the missing links. It leaves other links in ServiceNow, because somebody else can have added them. Set `remove: true` for the link to remove the links that Infrahub does not have.
+A field that uses a [link table](#load-relationships-from-a-link-table) adds the missing links. It leaves other links in ServiceNow, because somebody else can have added them. Set these options of the link to change this:
+
+- `remove: true` removes the links that Infrahub does not have. A node whose peers are not all part of the sync keeps its links.
+- `set` gives the other fields of a new link, such as `set: {type: <sys_id of the relationship type>}` for `cmdb_rel_ci`.
 
 ### Retire or delete records
 
@@ -342,6 +347,7 @@ resources:
 
 - `retire` sets the fields in `set`. `delete` deletes the record.
 - It applies only to records that hold the ID of an Infrahub node of this kind in `id_field`. Records of other people and tools stay.
+- It cannot be used with `filters` in the same mapping, or with `--continue-on-error`, because a node that the sync leaves out would count as deleted.
 - When more than `limit` records would be retired or deleted, the sync stops before it writes. The default is 100.
 
 ServiceNow can delete other records with a record, such as the interfaces of a deleted device. View the diff before each sync when you use `delete`.
@@ -356,7 +362,7 @@ These are settings of the destination, in addition to the [connection settings](
 | `write_batch_size` | `100` | Records in one request, at most 250. |
 | `write_concurrency` | `4` | Requests at the same time, at most 16. |
 | `stored_differently` | `fail` | `fail` reports a value that ServiceNow stored in another form as an error at the end of the run. `warn` writes it to the log. |
-| `unresolved_references` | `fail` | What to do with a node whose peer is not part of the sync. `fail` stops before the first write. `drop` writes the record without that peer. `skip` leaves the node out. |
+| `unresolved_references` | `fail` | What to do with a node whose peer is not part of the sync. `fail` stops before the first write. `drop` writes the record without that peer, and leaves the node out when the peer is one of its identifiers or its `owner`. `skip` leaves the node out, and the nodes that refer to it. |
 
 These are options for one mapping, under `settings.resources.<schema mapping name>`:
 
@@ -368,7 +374,7 @@ These are options for one mapping, under `settings.resources.<schema mapping nam
 | `values` | `{}` | For each Infrahub field, the ServiceNow value of each Infrahub value. |
 | `columns` | `{}` | For each ServiceNow field, the expression that gives its value. |
 | `unmatched` | `keep` | What to do with the record of a deleted node. |
-| `query` | Unset | Compare with only these records. A record outside of the query is not found, so the sync can create it a second time. |
+| `query` | Unset | Compare with only these records. When a new record is not in the result of the query, the adapter deletes it again and reports an error, because the next sync would not find it. |
 
 ### When a write fails
 
@@ -377,6 +383,8 @@ A record that ServiceNow refuses does not stop the others. At the end, the run f
 | Failure | Result and action |
 | --- | --- |
 | `ServiceNow stores '...' instead of '...'` | ServiceNow cut a long text, ignored a value that is not a choice, or a business rule changed it. Correct the value, or use `values` or `columns`. |
+| `the identification rules of ServiceNow match it with ...` | The node was not written. See [How records are matched](#how-records-are-matched). |
+| `holds ... rows that the account cannot read` | The sync stops before it writes, because it could create a record that exists. Give the user a role that can read all rows of the table. |
 | `the table has no such field` | ServiceNow ignores a field that it does not have. Check the name in the mapping. |
 | HTTP 401 or 403 for a whole request | The run stops. Check the credentials and the roles of the user. |
 | HTTP 429, 502, 503 or 504, timeout, dropped connection | The adapter tries again. The request can have arrived the first time, so the adapter sends it in a form that creates no second record. |
