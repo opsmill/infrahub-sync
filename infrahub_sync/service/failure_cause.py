@@ -55,6 +55,7 @@ from infrahub_sync.infrahub_errors import (
     quotable_text,
     rejected_write,
 )
+from infrahub_sync.infrahub_relationship_input import RelationshipInputUnreadableError
 from infrahub_sync.plan.errors import (
     LINEAGE_REFUSALS,
     LeftOutConfirmationRequiredError,
@@ -116,6 +117,9 @@ FAILURE_RECORD_KEYS = (
 )
 
 
+_NOTHING_WRITTEN = "This stage stopped before it wrote anything to the destination."
+
+
 def _recordable(text: str, secrets: Sequence[str]) -> str:
     """Return text fit to record and print: redacted, without control characters, capped."""
     return quotable_text(redact(text, secrets), limit=MAX_FAILURE_CAUSE_TEXT)
@@ -148,6 +152,9 @@ def operator_cause(
       its `message` as `cause` and its `next_action` the same way. Both come from one fixed
       template per reason, filled with the branch or the destination adapter name and, for a
       refused token or a missing permission, the cause the accessor states.
+    - An unreadable answer about the form of a relationship (`RelationshipInputUnreadableError`)
+      records its `message` and `next_action` the same way. A stage asks before its first write,
+      so the cause also says that the stage wrote nothing.
     - Otherwise, the first link that carries a non-empty `next_action` this repository writes
       (a `PlanArtifactError`) records that
       `next_action`, and never its message.
@@ -174,6 +181,11 @@ def operator_cause(
         if isinstance(link, (*LINEAGE_REFUSALS, DestinationSchemaUnavailableError)):
             return {
                 "cause": _recordable(link.message, secrets),
+                "next_action": _recordable(link.next_action, secrets),
+            }
+        if isinstance(link, RelationshipInputUnreadableError):
+            return {
+                "cause": _recordable(f"{link.message} {_NOTHING_WRITTEN}", secrets),
                 "next_action": _recordable(link.next_action, secrets),
             }
     recorded: dict[str, Any] = {}
@@ -464,6 +476,8 @@ _TYPED_ERRORS: tuple[tuple[tuple[type[BaseException], ...], FailureType], ...] =
     ((ProposedChangeReadFailedError,), "proposed_change_read_failed"),
     ((BranchCreateFailedError,), "branch_create_failed"),
     ((BranchDeleteFailedError,), "branch_delete_failed"),
+    # After the branch review errors, because a close that cannot read the form is a failed close.
+    ((RelationshipInputUnreadableError,), "destination_schema_unavailable"),
 )
 
 # The failure types whose typed error wraps any failure of a request: when the cause is a

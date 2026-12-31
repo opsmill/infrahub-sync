@@ -32,15 +32,21 @@ RELATIONSHIP_INPUT_QUERY = (
 class RelationshipInputUnreadableError(RuntimeError):
     """The answer of Infrahub does not say in which form it takes a relationship.
 
-    The message names the GraphQL type and field that were read, and holds no text from Infrahub.
+    `message` (also the exception text) names the GraphQL type and field that were read, and holds
+    no text from Infrahub. `next_action` is what an operator does about it.
     """
 
     def __init__(self) -> None:
-        super().__init__(
+        self.message = (
             "Infrahub did not say in which form it takes the peers of a relationship: its GraphQL schema has no "
             f"field `{_PROBED_FIELD}` in the type `{_PROBED_TYPE}`, or the field is neither a list nor an input "
             "object. Infrahub Sync cannot write relationships without this answer."
         )
+        self.next_action = (
+            "Check that the destination `url` points to an Infrahub server of a version that Infrahub Sync supports, "
+            "then start the run again."
+        )
+        super().__init__(self.message)
 
 
 def takes_relationship_objects(client: InfrahubClientSync) -> bool:
