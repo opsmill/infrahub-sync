@@ -1,4 +1,4 @@
-"""ServiceNow source adapter: reads any table of the Table API that the schema mapping names."""
+"""ServiceNow adapter: reads and writes any table that the schema mapping names."""
 
 from __future__ import annotations
 
@@ -6,16 +6,19 @@ import ipaddress
 import re
 from collections import defaultdict, deque
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, NoReturn
+from typing import TYPE_CHECKING, Any
 
 import structlog
 from diffsync import Adapter, DiffSyncModel
-from jinja2 import TemplateSyntaxError, meta, nodes
+from diffsync.enum import DiffSyncFlags
+from jinja2 import Environment, TemplateSyntaxError, meta, nodes
 from jinja2.nativetypes import NativeEnvironment
 from pydantic import ValidationError
 
 from infrahub_sync import FILTERS_OPERATIONS, DiffSyncMixin, DiffSyncModelMixin
 from infrahub_sync.adapters.servicenow_client import (
+    DESTINATION_OPTIONS,
+    UNREADABLE,
     ServicenowClient,
     ServicenowError,
     ServicenowLink,
@@ -24,11 +27,23 @@ from infrahub_sync.adapters.servicenow_client import (
     is_field_name,
     table_name,
 )
+from infrahub_sync.adapters.servicenow_destination import (
+    KindPlan,
+    PeerRef,
+    ServicenowDestination,
+    column_environment,
+    infrahub_id,
+    plan_kind,
+)
+from infrahub_sync.adapters.servicenow_writer import RELATIONS
 from infrahub_sync.adapters.utils import get_value
 
 if TYPE_CHECKING:
     import builtins
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Callable, Iterable, Iterator
+
+    from diffsync.diff import Diff
+    from typing_extensions import Self
 
     from infrahub_sync import SchemaMappingModel, SyncAdapter, SyncConfig
 
@@ -36,8 +51,6 @@ logger = structlog.get_logger(__name__)
 
 DISPLAY_SUFFIX = ".display_value"
 SHOWN_PROBLEMS = 20
-# Key of a record that holds the fields ServiceNow left out, because the account cannot read them.
-UNREADABLE = "__unreadable"
 
 
 class FieldValue(str):  # noqa: FURB189, SLOT000  # filters and Jinja need a real string that carries attributes
@@ -108,7 +121,7 @@ def _constant_key(node: nodes.Getitem) -> str | None:
     return node.arg.value if isinstance(node.arg, nodes.Const) and isinstance(node.arg.value, str) else None
 
 
-def _template_paths(expression: str, environment: NativeEnvironment) -> set[str]:
+def _template_paths(expression: str, environment: Environment) -> set[str]:
     """Return the fields that a transform reads, dotted ones included."""
     tree = environment.parse(expression)
     names = meta.find_undeclared_variables(tree)
@@ -135,7 +148,7 @@ def _template_paths(expression: str, environment: NativeEnvironment) -> set[str]
 
 
 class ServicenowModel(DiffSyncModelMixin, DiffSyncModel):
-    """A record read from ServiceNow. The adapter is a source only, so every write is refused."""
+    """A record of ServiceNow. A write is queued in the adapter, which sends many records at once."""
 
     @classmethod
     def _add_custom_filters(cls, native_env: Any, item: dict[str, Any]) -> None:  # noqa: ARG003  # pylint: disable=unused-argument
@@ -144,34 +157,38 @@ class ServicenowModel(DiffSyncModelMixin, DiffSyncModel):
         native_env.filters["utc_datetime"] = utc_datetime
 
     @classmethod
-    def create(cls, adapter: Adapter, ids: dict[Any, Any], attrs: dict[Any, Any]) -> NoReturn:  # noqa: ARG003
-        """Refuse to create a record."""
-        cls._refuse_write()
+    def create(cls, adapter: Adapter, ids: dict[Any, Any], attrs: dict[Any, Any]) -> Self | None:
+        """Queue the creation of a record."""
+        _destination(adapter).queue(cls.get_type(), cls.create_unique_id(**ids))
+        # A diff can also name fields of the table, which are no attributes of the kind.
+        return super().create(adapter=adapter, ids=ids, attrs=attrs)
 
-    def update(self, attrs: dict[Any, Any]) -> NoReturn:  # noqa: ARG002
-        """Refuse to update a record."""
-        self._refuse_write()
+    def update(self, attrs: dict[Any, Any]) -> Self | None:
+        """Queue the update of a record."""
+        _destination(self.adapter).queue(self.get_type(), self.get_unique_id())
+        return super().update({name: value for name, value in attrs.items() if name in self._attributes})
 
-    def delete(self) -> NoReturn:
-        """Refuse to delete a record."""
-        self._refuse_write()
+    def delete(self) -> Self | None:
+        """Queue what the config says to do with a record whose node is gone."""
+        _destination(self.adapter).queue_removal(self.get_type(), str(self.local_id))
+        return super().delete()
 
-    @staticmethod
-    def _refuse_write() -> NoReturn:
-        msg = "ServiceNow: this adapter can only be used as a source"
+
+def _destination(adapter: Adapter | None) -> ServicenowDestination:
+    destination = getattr(adapter, "destination", None)
+    if destination is None:
+        msg = "ServiceNow: the adapter is the source of this sync, so it does not write"
         raise NotImplementedError(msg)
+    return destination
 
 
 class ServicenowAdapter(DiffSyncMixin, Adapter):
-    """Load the tables of the schema mapping from one ServiceNow instance."""
+    """Read the tables of the schema mapping from one ServiceNow instance, and write to them as a destination."""
 
     type = "Servicenow"
 
     def __init__(self, target: str, adapter: SyncAdapter, config: SyncConfig, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
-        if target != "source":
-            msg = "ServiceNow: this adapter can only be used as a source"
-            raise ValueError(msg)
         self.target = target
         self.config = config
         self.client = ServicenowClient(adapter.settings or {})
@@ -187,14 +204,221 @@ class ServicenowAdapter(DiffSyncMixin, Adapter):
         self._loaded: dict[str, dict[str, str]] = {}
         # For each schema mapping, the fields that it cannot do without.
         self._needed: dict[int, set[str]] = {}
+        # For each kind of a destination, the unique ids that a diff can name.
+        self._known: dict[str, set[str]] = {}
+        # The kinds of a destination whose rows are read, and those that a diff compared.
+        self._rows_read: set[str] = set()
+        self._compared: set[str] | None = None
         # The kinds that dropped a reference to a sys_id, to tell when the record is loaded later.
         self._dropped: dict[str, list[str]] = defaultdict(list)
         self._check_order()
+        self.destination: ServicenowDestination | None = None
+        if target == "destination":
+            self._plan_writes()
+            return
+        self._refuse_destination_options()
         environment = NativeEnvironment()
         ServicenowModel._add_custom_filters(environment, {})
         for element in config.schema_mapping:
             self._plan_reads(element, environment)
         self._check_references()
+
+    def _refuse_destination_options(self) -> None:
+        for name, options in self.client.options.resources.items():
+            used = sorted(DESTINATION_OPTIONS & options.model_fields_set)
+            used += [f"links.{link}" for link, option in options.links.items() if option.remove or option.set]
+            if used:
+                msg = f"ServiceNow: {name}: {', '.join(used)} can only be used when ServiceNow is the destination"
+                raise ValueError(msg)
+
+    def _plan_writes(self) -> None:
+        """Check the schema mappings of a destination, and collect the fields to read."""
+        environment = column_environment()
+        plans = {}
+        for element in self.config.schema_mapping:
+            if element.name in plans:
+                msg = f"ServiceNow: {element.name} has two schema mappings, and a destination can only use one"
+                raise ValueError(msg)
+            if element.filters and self._options(element.name).unmatched.action != "keep":
+                msg = (
+                    f"ServiceNow: {element.name}: `unmatched` cannot be used with `filters`, because a node that a"
+                    " filter leaves out would count as deleted"
+                )
+                raise ValueError(msg)
+            plan = plans[element.name] = plan_kind(element, self._options(element.name), environment, _template_paths)
+            read = self._read_for(plan.table, plan.options.query)
+            read.required.update(column.name for column in plan.columns)
+            read.required.update(plan.options.unmatched.set)
+            if plan.options.id_field:
+                read.required.add(plan.options.id_field)
+            for link in plan.links:
+                self._read_for(link.option.table, link.option.query).required.update(
+                    (link.option.match, link.option.value, *link.option.set)
+                )
+        self._check_references()
+        order = self.config.compute_order()
+        self.destination = ServicenowDestination(self.client, {kind: plans[kind] for kind in order if kind in plans})
+
+    def _load_destination(self, destination: ServicenowDestination, model_name: str) -> None:
+        """Read the rows of one kind. `diff_from` matches them with the nodes of the source."""
+        plan = destination.plans.get(model_name)
+        if plan is None:
+            msg = f"ServiceNow: {model_name}: no schema mapping loads this kind"
+            raise ValueError(msg)
+        api = plan.options.api
+        plan.ire = api == "ire" or (api == "auto" and self.client.is_cmdb_table(plan.table))
+        if plan.ire and not self.client.options.discovery_source:
+            msg = (
+                f"ServiceNow: {model_name}: set `discovery_source` in the destination settings to a value of the choice"
+                " list cmdb_ci.discovery_source, or `api: table` for this schema mapping"
+            )
+            raise ValueError(msg)
+        plan.rows = {row["sys_id"]: row for row in self._records(plan.table, plan.options.query)}
+        names = {column.name for column in plan.identity} | {plan.options.id_field}
+        self._refuse_unreadable(plan.table, plan.rows.values(), names)
+        self._rows_read.add(model_name)
+        for link in plan.links:
+            rows: dict[str, dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))
+            linked = self._records(link.option.table, link.option.query)
+            self._refuse_unreadable(link.option.table, linked, {link.option.match, link.option.value, *link.option.set})
+            for row in linked:
+                if any(str(row[name]) != value for name, value in link.option.set.items()):
+                    continue  # another kind of link between the same records
+                rows[row[link.option.match]][row[link.option.value]].append(row["sys_id"])
+            plan.link_rows[link.name] = rows
+        self._load_owners(destination, plan)
+        self._load_outside(plan)
+
+    def _load_owners(self, destination: ServicenowDestination, plan: KindPlan) -> None:
+        """Read the CI relationships that give the CIs of a kind their owner."""
+        owner = plan.options.owner
+        if owner is None or not plan.ire:
+            return
+        owned = "child" if owner.side == "parent" else "parent"
+        if plan.options.query:
+            # The class can hold many more CIs than the query selects.
+            rows = destination.writer.relations_of(plan.rows, owned, owner.relation)
+        else:
+            query = f"type.name={owner.relation}^{owned}.sys_class_nameINSTANCEOF{plan.table}"
+            rows = self.client.read(TableRead(table=RELATIONS, query=query, required={"parent", "child"}))
+        owners: dict[str, dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))
+        for row in rows:
+            owners[str(row.get(owned) or "")][str(row.get(owner.side) or "")].append(row["sys_id"])
+        plan.owner_rows = owners
+
+    def _load_outside(self, plan: KindPlan) -> None:
+        """Find the records of this sync that `query` leaves out by now, so the sync does not create them again."""
+        id_field = plan.options.id_field
+        if not id_field or not plan.options.query:
+            return
+        prefix = infrahub_id(plan.kind, "", self.client.options.infrahub_name)
+        read = TableRead(table=plan.table, query=f"{id_field}STARTSWITH{prefix}", required={id_field})
+        plan.outside = {
+            str(row.get(id_field)): row["sys_id"] for row in self.client.read(read) if row["sys_id"] not in plan.rows
+        }
+
+    @staticmethod
+    def _refuse_unreadable(table: str, rows: Iterable[dict[str, Any]], names: set[str | None]) -> None:
+        """Raise when the account cannot read a field that finds records, or the sync would create them again."""
+        for row in rows:
+            if hidden := row.get(UNREADABLE, set()) & names:
+                msg = (
+                    f"ServiceNow: {table}: the account cannot read {', '.join(sorted(hidden))} of the record"
+                    f" {row['sys_id']}, so the sync cannot tell which records exist"
+                )
+                raise ServicenowError(msg)
+
+    def diff_from(
+        self,
+        source: Adapter,
+        diff_class: builtins.type[Diff] | None = None,
+        flags: DiffSyncFlags = DiffSyncFlags.NONE,
+        callback: Callable[[str, int, int], None] | None = None,
+    ) -> Diff:
+        """Compare the source with ServiceNow, in the form that ServiceNow stores."""
+        arguments: dict[str, Any] = {"flags": flags, "callback": callback}
+        if diff_class is not None:
+            arguments["diff_class"] = diff_class
+        destination = self.destination
+        if destination is None:
+            return super().diff_from(source, **arguments)
+        kinds = [kind for kind in destination.plans if kind in self.top_level]
+        if self._compared is None or self._compared.intersection(kinds):
+            # `--parallel` compares and writes some kinds at a time. Prepare all of them at the first
+            # diff, so a problem in the last kind is found before the first write.
+            destination.prepare(source, [kind for kind in destination.plans if kind in self._rows_read])
+            self._compared = set()
+        self._compared.update(kinds)
+        for kind in kinds:
+            self._show_matched(destination, source, kind)
+        if any(destination.gone[kind] for kind in kinds):
+            # `unmatched` in the config asks for these records, which the default flag leaves out.
+            arguments["flags"] = flags & ~DiffSyncFlags.SKIP_UNMATCHED_DST
+        diff = super().diff_from(source, **arguments)
+        for kind in kinds:
+            elements = diff.children.get(kind, {})
+            for name in [name for name in elements if name not in self._known[kind]]:
+                del elements[name]  # a node that `unresolved_references: skip` leaves out
+            for name, element in elements.items():
+                change = destination.changes.get(PeerRef(kind, name))
+                if (
+                    change is None
+                    or change.sys_id is None
+                    or element.source_attrs is None
+                    or element.dest_attrs is None
+                ):
+                    continue
+                for attribute, (old, new) in destination.differences(change).items():
+                    element.dest_attrs[attribute] = old
+                    element.source_attrs[attribute] = new if new != old else f"{new} (another form of the same value)"
+        if destination.unfinished and not diff.has_diffs():
+            self._finish(destination)  # nothing calls `sync_from` for the last kinds when they have no difference
+        return diff
+
+    def _show_matched(self, destination: ServicenowDestination, source: Adapter, kind: str) -> None:
+        """Fill the store with the records that the diff compares: one for each node that has a record."""
+        for item in list(self.get_all(kind)):
+            self.remove(item)
+        model = getattr(self, kind)
+        known = self._known[kind] = set()
+        for node in source.get_all(kind):
+            change = destination.changes.get(PeerRef(kind, node.get_unique_id()))
+            if change is None:
+                continue
+            known.add(node.get_unique_id())
+            if change.sys_id:
+                # `diff_from` adds the differences to the diff, so the record starts as equal.
+                self.add(model.model_construct(**node.get_identifiers(), **node.get_attrs(), local_id=change.sys_id))
+        for sys_id in destination.gone[kind]:
+            row = destination.plans[kind].rows[sys_id]
+            identity = destination.plans[kind].identity
+            names = dict.fromkeys(model._identifiers, "")
+            names.update({column.attributes[0]: str(row.get(column.name) or "") for column in identity})
+            names[model._identifiers[0]] += f" ({sys_id})"
+            item = model.model_construct(**names, local_id=sys_id)
+            known.add(item.get_unique_id())
+            self.add(item)
+
+    def sync_from(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        self,
+        source: Adapter,
+        diff_class: builtins.type[Diff] | None = None,
+        flags: DiffSyncFlags = DiffSyncFlags.NONE,
+        callback: Callable[[str, int, int], None] | None = None,
+        diff: Diff | None = None,
+    ) -> Diff:
+        """Write the differences. The error at the end lists the records that ServiceNow did not store."""
+        diff = diff or self.diff_from(source, diff_class=diff_class, flags=flags, callback=callback)
+        diff = super().sync_from(source, flags=flags, callback=callback, diff=diff)
+        if self.destination is not None:
+            self.destination.flush()
+            self._finish(self.destination)
+        return diff
+
+    def _finish(self, destination: ServicenowDestination) -> None:
+        """Remove records and report the failures, after the last of the kinds that `--parallel` writes in turn."""
+        if self._compared is not None and self._compared >= self._rows_read:
+            destination.finish()
 
     def _options(self, name: str) -> ServicenowResource:
         options = self.client.options.resources.get(name) or ServicenowResource()
@@ -355,6 +579,9 @@ class ServicenowAdapter(DiffSyncMixin, Adapter):
 
     def model_loader(self, model_name: str, model: builtins.type[ServicenowModel]) -> None:
         """Load every schema mapping of one kind."""
+        if self.destination is not None:
+            self._load_destination(self.destination, model_name)
+            return
         elements = [element for element in self.config.schema_mapping if element.name == model_name]
         if not elements:
             msg = f"ServiceNow: {model_name}: no schema mapping loads this kind"

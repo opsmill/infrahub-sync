@@ -1,0 +1,64 @@
+---
+# Behavior of the ServiceNow APIs that write, observed on 2026-12-31 on the test instance with an integration user.
+# Every entry was sent to the instance, unless it says `source: documentation`.
+# tests/adapters/servicenow_instance.py repeats this behavior in memory for the unit tests.
+endpoints:
+  - path: /api/now/identifyreconcile/enhanced
+    method: POST
+    purpose: create and update configuration items through the identification and reconciliation rules
+    dry_run: /api/now/identifyreconcile/queryEnhanced
+    query:
+      sysparm_data_source: must be a choice of cmdb_ci.discovery_source, otherwise INVALID_INPUT_DATA
+      options: "partial_payloads:false,partial_commits:true,deduplicate_payloads:false,generate_summary:false"
+    max_items: 500  # source: documentation
+    status_with_item_errors: 200
+    malformed_body: 500
+    items:
+      maps_to_request: inputIndices
+      operations: [INSERT, UPDATE, NO_CHANGE]
+      operation_can_be_missing: true  # for items with an error
+      sys_id_can_be: Unknown
+    duplicates_in_one_payload: >-
+      DUPLICATE_PAYLOAD_RECORDS with the options above; without them, two records can be inserted
+    update_by_sys_id: values.sys_id; a dependent item then needs no relation
+    unknown_sys_id: INVALID_INPUT_DATA
+    other_class_for_a_sys_id: INVALID_INPUT_DATA
+    clear_a_field: empty string
+    dependent_items:
+      cmdb_ci_network_adapter: {relation: "Owns::Owned by", owner: the device}
+      cmdb_ci_ip_address: {relation: "Owns::Owned by", owner: the device, not the interface}
+      reference_to_owner: cmdb_ci is not set from the relation
+    classes_without_rule:
+      - cmdb_ci_rack
+      - cmdb_ci_datacenter
+      - cmdb_ci_computer_room
+      - cmdb_ci_ip_network
+      - cmdb_ci_business_app
+    stored_without_an_error:
+      unknown_field: ignored
+      value_that_is_not_a_choice: ignored
+      text_above_the_maximum_length: cut
+      reference_to_no_record: stored as it was sent
+  - path: /api/now/v1/batch
+    method: POST
+    purpose: several Table API requests in one request
+    body: base64
+    parts_answer_on_their_own: true
+  - path: /api/now/table/<table>
+    method: POST
+    purpose: create a record of a table outside of the CMDB, or of a class without an identification rule
+    sys_id_chosen_by_the_client: accepted
+    second_request_with_the_same_sys_id: 403
+    duplicates:
+      cmdb_rel_ci: accepted
+      sys_user_grmember: 403
+  - path: /api/now/table/<table>/<sys_id>
+    method: PATCH
+    purpose: update a record
+    other_sys_class_name: ignored without an error
+  - path: /api/now/table/<table>/<sys_id>
+    method: DELETE
+    purpose: delete a record, only when the configuration asks for it
+    also_deletes: the interfaces of a deleted device
+read_back:
+  sys_idIN: {accepted: 200, refused: 400, status: 414}

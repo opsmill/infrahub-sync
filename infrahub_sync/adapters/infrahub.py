@@ -999,6 +999,11 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
     type = "Infrahub"
 
     continue_on_error: bool = False
+    # The relationships that a node was loaded without some of their peers, by the id of the node. A
+    # destination that clears fields needs it, to tell a peer that was left out from one that was removed.
+    incomplete_relationships: dict[str, set[str]] | None = None
+    # Whether nodes came from the snapshot of an earlier run, whose incomplete relationships are not known.
+    from_snapshot: bool = False
     # Whether a full read of a kind fetches its pages in parallel; set by the constructor.
     parallel_reads: bool = False
     # Mutations per write request and write requests in flight; set by the constructor. With
@@ -1142,6 +1147,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
             msg = f"Infrahub: model {model_name!r} not in schema; cursor tier NONE"
             raise NotImplementedError(msg)
 
+        self.from_snapshot = True
         filter_kwargs = {_TIMESTAMP_FILTER_KW: cursor.value}
         model_cls = getattr(self, model_name, None)
         selection = self._model_field_selection(model_name, model_cls) if model_cls is not None else {}
@@ -1563,6 +1569,12 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
                 rel_names.append(rel_schema.name)
         return [*attr_names, *rel_names]
 
+    def _note_incomplete(self, node: InfrahubNodeSync, relationship: str) -> None:
+        """Remember that a node is loaded without one of the peers of a relationship."""
+        if self.incomplete_relationships is None:
+            self.incomplete_relationships = {}
+        self.incomplete_relationships.setdefault(str(node.id), set()).add(relationship)
+
     def _skip_unmapped_peer(self, reference: RelatedNodeBase) -> bool:
         """Return whether a peer reference names a kind that has no DiffSync model, after a warning.
 
@@ -1608,7 +1620,10 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         for rel_schema, peer_schema in relationships:
             if rel_schema.cardinality == "one":
                 rel: RelatedNodeSync = getattr(node, rel_schema.name)
-                if not rel.id or self._skip_unmapped_peer(rel):
+                if not rel.id:
+                    continue
+                if self._skip_unmapped_peer(rel):
+                    self._note_incomplete(node, rel_schema.name)
                     continue
                 peer_node = resolve_peer_node(
                     key=rel.id,
@@ -1619,12 +1634,13 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
                     fallback=True,
                     schemas=self.schema,
                 )
-                if not peer_node:
-                    continue
-                unique_id = self._resolve_peer_unique_id(
-                    parent_node=node, rel_name=rel_schema.name, peer_node=peer_node
+                unique_id = (
+                    self._resolve_peer_unique_id(parent_node=node, rel_name=rel_schema.name, peer_node=peer_node)
+                    if peer_node
+                    else None
                 )
                 if unique_id is None:
+                    self._note_incomplete(node, rel_schema.name)
                     continue
                 data[rel_schema.name] = unique_id
 
@@ -1635,6 +1651,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
                     rel_manager.fetch()
                 for peer in rel_manager.peers:
                     if self._skip_unmapped_peer(peer):
+                        self._note_incomplete(node, rel_schema.name)
                         continue
                     peer_node = resolve_peer_node(
                         # TODO: the SDK types a peer id as optional; peers of a fetched manager carry one.
@@ -1646,12 +1663,13 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
                         fallback=True,
                         schemas=self.schema,
                     )
-                    if not peer_node:
-                        continue
-                    unique_id = self._resolve_peer_unique_id(
-                        parent_node=node, rel_name=rel_schema.name, peer_node=peer_node
+                    unique_id = (
+                        self._resolve_peer_unique_id(parent_node=node, rel_name=rel_schema.name, peer_node=peer_node)
+                        if peer_node
+                        else None
                     )
                     if unique_id is None:
+                        self._note_incomplete(node, rel_schema.name)
                         continue
                     values.append(unique_id)
                 data[rel_schema.name] = sorted(values)

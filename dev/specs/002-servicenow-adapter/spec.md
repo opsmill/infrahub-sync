@@ -95,7 +95,7 @@ for each table of the example, and names the captures that show the behavior.
 | FR-019 | Load a record before the records of its kind that refer to it, directly or through a generic, and report the references that a loop or the `order` makes impossible | Infrahub writes in load order | A `test_locations_load_after_their_parent`, `test_a_service_refers_to_another_service_in_any_order`, `test_a_loop_loses_one_reference_and_is_reported`, `test_a_reference_to_a_record_that_loads_later_is_reported` |
 | FR-020 | Count the records of a mapping that cannot be loaded in one error and name the first 20, or skip them when the config says so and log each at debug level | User story 4 | A `test_records_with_the_same_identifiers_are_all_reported`, `test_invalid_records_can_be_skipped`, `test_a_filter_that_fails_names_the_record` |
 | FR-021 | Let the config choose what a reference to a record that is not loaded does: `fail`, `drop` or `skip` | Live run: demo records refer to deleted companies | A `test_the_policy_for_unresolved_references` |
-| FR-022 | Refuse to be a destination, and refuse writes | Request: source only | A `test_the_adapter_is_a_source_only` |
+| FR-022 | Never write when ServiceNow is the source | Request: source only. The destination is described in [`003-servicenow-destination`](../003-servicenow-destination/spec.md) | A `test_a_source_never_writes` |
 | FR-023 | The shipped example and its generated models give an empty second diff | Skill rule on the shipped config | A `test_second_diff_of_the_shipped_example_is_empty` |
 | FR-024 | Stop when the account cannot read a field of a record, instead of loading an empty value | Independent review of the adapter | A `test_a_field_that_the_account_cannot_read_does_not_become_empty` |
 | FR-025 | Sign in with OAuth, by client credentials or by user name and password, and replace a token that ServiceNow no longer accepts during the run | Request: "build oauth as well"; `oauth_token_client_credentials.json`, `oauth_token_password.json`, `oauth_token_401.json`, `table_401_bearer.json` | O `test_one_token_serves_all_reads`, `test_an_expired_token_is_replaced_during_the_run`, `test_a_token_that_expires_while_the_first_read_waits_is_replaced`, `test_a_client_recovers_after_a_renewal_that_failed`, `test_a_new_token_that_is_refused_stops_the_run`, `test_a_refused_client_stops_the_run`, `test_errors_do_not_show_the_client_secret_or_the_token` |
@@ -131,7 +131,7 @@ Measured on 2026-12-24 and 2026-12-25 with the test instance and Infrahub 1.12.5
 
 - Clearing a relationship that holds one peer. The Infrahub destination does not remove the peer, so user story 1.2 is not met
   for such a record: each `diff` shows it again.
-- Writing to ServiceNow.
+- Writing to ServiceNow, which [`003-servicenow-destination`](../003-servicenow-destination/spec.md) describes.
 - Reading only the records changed since the last run: every run reads the tables in full.
 - Deleting a node when its record was deleted in ServiceNow, because the Infrahub destination of infrahub-sync does not delete.
 - OAuth with a certificate or a signed token (JWT), which needs another Python package.

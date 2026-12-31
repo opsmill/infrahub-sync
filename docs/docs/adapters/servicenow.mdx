@@ -2,13 +2,18 @@
 title: ServiceNow adapter
 ---
 
-Use the ServiceNow adapter to bring the records of your ServiceNow CMDB into Infrahub: locations, companies, users, network devices, servers, interfaces, IP addresses, services, and the relationships between them. You name the tables in the sync project, so you can also read tables that the example does not use, including your own.
+Use the ServiceNow adapter to bring the records of your ServiceNow CMDB into Infrahub, or to keep the records in ServiceNow up to date from Infrahub: locations, companies, users, network devices, servers, interfaces, IP addresses, services, and the relationships between them. You name the tables in the sync project, so you can also read tables that the example does not use, including your own.
 
-ServiceNow is supported as a **source only**. The adapter sends GET requests to the [Table API](https://www.servicenow.com/docs/r/zurich/api-reference/rest-apis/c_TableAPI.html) and never changes the records in ServiceNow. With OAuth, it also asks ServiceNow for an access token.
+ServiceNow can be the source or the destination of a sync project:
+
+- As a source, the adapter only reads. It sends GET requests to the [Table API](https://www.servicenow.com/docs/r/zurich/api-reference/rest-apis/c_TableAPI.html) and never changes the records in ServiceNow.
+- As a destination, it creates and updates the records of the tables and fields that you map, see [Write to ServiceNow](#write-to-servicenow).
+
+Use one sync project for each direction, and map a field in only one of them, so that one system decides its value. For example, Infrahub decides the status of a device, and ServiceNow decides its description. The identifiers are in both projects.
 
 ## Authentication and permissions
 
-Create a user in ServiceNow for the sync, and give it roles that can read the tables you map. Then choose how the adapter signs in, with `auth_method`:
+Create a user in ServiceNow for the sync, and give it roles that can read the tables you map. To write, it needs [more roles](#give-the-user-roles-for-writing). Then choose how the adapter signs in, with `auth_method`:
 
 | `auth_method` | Environment variables | Use it when |
 | --- | --- | --- |
@@ -199,9 +204,226 @@ schema_mapping:
 
 `match` is the field that holds the record you map, and `value` is the field that holds its peer. Add `query` to read only some of the links, such as `type.name=Depends on::Used by` for `cmdb_rel_ci`.
 
+## Write to ServiceNow
+
+Keep the devices, their status and their interfaces in Infrahub, and let the sync update the records in ServiceNow, so a change request can refer to them. Set ServiceNow as the `destination`:
+
+```yaml
+name: to-servicenow
+source:
+  name: infrahub
+  settings:
+    url: http://localhost:8000
+destination:
+  name: servicenow
+  settings:
+    url: https://example.service-now.com
+    discovery_source: Other Automated
+    resources:
+      DcimDevice:
+        id_field: correlation_id
+        values:
+          status: {active: 1, maintenance: 3, decommissioned: 7}
+order: [DcimDevice]
+schema_mapping:
+  - name: DcimDevice
+    mapping: cmdb_ci_netgear
+    identifiers: [name]
+    fields:
+      - {name: name, mapping: name}
+      - {name: status, mapping: install_status}
+      - {name: serial, mapping: serial_number}
+```
+
+The sync writes what is in the Infrahub branch that it reads, `main` unless you set another one.
+
+When you set a device to `maintenance` in Infrahub and run the sync, its record in ServiceNow gets the status `In Maintenance`.
+
+The [example](https://github.com/opsmill/infrahub-sync/blob/main/examples/infrahub_to_servicenow/config.yml) maps the same 31 kinds as the example for the other direction. Its [schema](https://github.com/opsmill/infrahub-sync/blob/main/examples/infrahub_to_servicenow/schema.yml) identifies nodes by names instead of by `sys_id`, because a node that starts in Infrahub has no `sys_id`.
+
+### What the sync writes
+
+- It creates and updates records. It retires or deletes them only when you [ask for it](#retire-or-delete-records).
+- It writes only the fields that you map. It clears a mapped field in ServiceNow when the value is removed in Infrahub.
+- It sets a mapped field back when somebody changed it in ServiceNow. Map only the fields that Infrahub decides.
+- It reads each record again after it wrote it, because ServiceNow can store another value, or none, and still report success.
+- It finds all problems in the configuration and the data that it can find by reading, and stops before the first write when there is one.
+
+ServiceNow can create other records by itself when the sync creates a configuration item. The test instance created a hardware asset for each device with a product model.
+
+The adapter does not create change requests, does not write attachments or journal fields, and does not change the class of a record that exists.
+
+### Give the user roles for writing
+
+On the instance the adapter was tested with, these roles were needed in addition to the roles for reading. Your instance can have other access rules.
+
+| Role | Tables |
+| --- | --- |
+| `itil` | Configuration items and the relationships between them |
+| `user_admin` | Locations, companies, users, groups and group members |
+| `model_manager` | Product models |
+| `app_service_admin` | `svc_ci_assoc`, the configuration items of application services |
+| `portfolio_admin` | Service offerings |
+
+### How records are matched
+
+The adapter looks for the record of each node before it writes:
+
+1. When `id_field` is set, by the ID of the Infrahub node that an earlier sync stored in this field. A node that gets another name keeps its record.
+2. By the `identifiers` of the mapping. The sync then updates a record that already exists, also one that somebody else created.
+
+When ServiceNow has several records with the identifiers of one node, the sync stops before it writes, and names them.
+
+ServiceNow then applies its own identification rules to a new configuration item, for example on the serial number. The adapter asks for the result first. When ServiceNow would change an existing record instead of creating one, the adapter does not write the node, because the diff did not show this change. The error names the record. If both are the same device, choose `identifiers` that find it, such as the serial number.
+
+Two nodes with the same serial number stop the sync before it writes, because ServiceNow would store them as one record.
+
+Set `id_field` to a text field that nothing else uses. `correlation_id` exists for every configuration item on the test instance, and `cmn_location` does not have it. When the field of a record already holds the ID of another system, the sync stops and does not replace it.
+
+Set `id_field` before the first sync for every kind whose nodes can get another name or another device, such as interfaces and IP addresses. Without it, the sync does not find the record of a moved interface, and reports it as an error in each run.
+
+When several Infrahub servers write to the same ServiceNow, set a different `infrahub_name` for each. It becomes part of the ID, so one sync does not take the records of the other for records of deleted nodes. Set it before the first sync, because the sync does not find records by an ID with another name.
+
+### CMDB tables and other tables
+
+The adapter writes configuration items through the [Identification and Reconciliation API](https://www.servicenow.com/docs/r/zurich/api-reference/rest-apis/c_IdentifyReconcileAPI.html), so the identification and reconciliation rules of your CMDB apply. This needs `discovery_source`, which must be a value of the choice list of the field `discovery_source` on `cmdb_ci`. Ask your ServiceNow administrator to add a value for Infrahub, so that they can view which records it wrote, and can set rules for it.
+
+It writes the other tables, such as locations and users, through the Table API.
+
+Some CMDB classes cannot be written through identification rules with only the fields that you map. The error then tells you to set `api: table`. The example does so for these:
+
+- No identification rule on the test instance: `cmdb_ci_rack`, `cmdb_ci_datacenter`, `cmdb_ci_computer_room`, `cmdb_ci_ip_network` and `cmdb_ci_business_app`.
+- The rule needs a relationship or fields that the example does not map: storage devices, virtual machines, databases, applications, switch ports, router interfaces and service offerings.
+
+### Write interfaces and IP addresses
+
+ServiceNow identifies an interface by its name and its device. Name the relationship that holds the device in `owner`:
+
+```yaml
+resources:
+  DcimInterface:
+    owner: {field: device}
+  IpamIPAddress:
+    owner: {field: interface.device}
+```
+
+The owner of an IP address is the device, not the interface, so `field` goes from the address to the interface to the device. The sync also creates the CI relationship `Owns::Owned by` between the two. When an address moves to an interface of another device, the sync creates the relationship to this device and removes the one to the former device. A relationship to an owner that this sync does not write stays. For a class that needs another relationship, set `relation`, and `side` for the side that the owner takes: `parent` or `child`.
+
+### Convert values
+
+`values` replaces an Infrahub value by the value that ServiceNow stores. Use it for choice fields, which store `3` and show `In Maintenance`, and for the class of a record. When a node has a value that is not in the list, the sync stops before it writes.
+
+`columns` computes a ServiceNow field from the node, with a Jinja expression that can read every field of the mapping. A field that only an expression reads needs no `mapping`:
+
+```yaml
+resources:
+  DcimDevice:
+    values:
+      role: {router: cmdb_ci_ip_router, switch: cmdb_ci_ip_switch}
+    columns:
+      ip_address: "{{ primary_address | ip }}"
+```
+
+| Filter | `192.0.2.1/24` gives |
+| --- | --- |
+| `ip` | `192.0.2.1` |
+| `netmask` | `255.255.255.0` |
+| `prefix_length` | `24` |
+
+`servicenow_datetime` converts a date and time to the form of ServiceNow, in UTC. A mapping that ends in `.display_value`, or that goes through a reference such as `contact.email`, can be read but not written.
+
+### Links
+
+A field that uses a [link table](#load-relationships-from-a-link-table) adds the missing links. It leaves other links in ServiceNow, because somebody else can have added them. Set these options of the link to change this:
+
+- `remove: true` removes the links that Infrahub does not have. A node whose peers are not all part of the sync keeps its links.
+- `set` gives the other fields of a link, such as `set: {type: <sys_id of the relationship type>}` for `cmdb_rel_ci`. A link with other values in these fields counts as another link: the sync does not change or remove it.
+
+### Retire or delete records
+
+By default, the record of a node that was deleted in Infrahub stays in ServiceNow. Set `unmatched` to change this for one mapping:
+
+```yaml
+resources:
+  DcimDevice:
+    id_field: correlation_id
+    unmatched:
+      action: retire
+      set: {install_status: 7}
+      limit: 20
+```
+
+- `retire` sets the fields in `set`. `delete` deletes the record.
+- It applies only to records that hold the ID of an Infrahub node of this kind in `id_field`. Records of other people and tools stay.
+- It cannot be used with `filters` in the same mapping, because a node that the sync leaves out would count as deleted.
+- `delete` leaves a record when the record of a node still refers to it, for example because ServiceNow refused to move an interface to another device. The run reports it as an error.
+- When more than `limit` records would be retired or deleted, the sync stops before it writes. The default is 100.
+
+ServiceNow can delete other records with a record, such as the interfaces of a deleted device. View the diff before each sync when you use `delete`.
+
+### Time that a sync takes
+
+A sync reads every record of the mapped tables in ServiceNow, also those that Infrahub does not have, and compares them. When the table of a mapping holds many other records, set `query` to read fewer. On the test instance, a `diff` of 350 nodes took 5 s with a `query` on devices and interfaces, while the table of the interfaces held 30,000 records.
+
+These times were measured on the test instance with 4 requests at a time and 100 records in each:
+
+| Run | Time |
+| --- | --- |
+| First sync of 57,262 records, among them 7,996 network devices, 2,000 servers, 29,985 interfaces and 10,100 IP addresses | 8 min 18 s |
+| Next sync without a difference | 2 min 3 s |
+| Sync that updates one field of all 40,085 interfaces and IP addresses, with `--parallel` | 4 min 24 s |
+| Sync of the new status of 993 devices, in a project without interfaces and IP addresses | 25 s |
+
+Your instance can be slower or faster. Change `write_concurrency` and `write_batch_size` in small steps, and ask your ServiceNow administrator which load the instance accepts.
+
+### Settings for writing
+
+These are settings of the destination, in addition to the [connection settings](#connection-settings):
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `discovery_source` | Unset | The source that ServiceNow records for configuration items. Required to write them through identification rules. |
+| `infrahub_name` | Unset | A name for this Infrahub in `id_field`, when several Infrahub servers write to the same ServiceNow. |
+| `write_batch_size` | `100` | Records in one request, at most 250. |
+| `write_concurrency` | `4` | Requests at the same time, at most 16. |
+| `stored_differently` | `fail` | `fail` reports a value that ServiceNow stored in another form as an error at the end of the run. `warn` writes it to the log. A new record whose `id_field` or identifiers are stored in another form is deleted again and reported with both values, because the next sync would not find it. |
+| `unresolved_references` | `fail` | What to do with a node whose peer is not part of the sync. `fail` stops before the first write. `drop` writes the record without that peer, and leaves the node out when the peer is one of its identifiers or its `owner`. `skip` leaves the node out, and the nodes that refer to it. A peer of a kind without a schema mapping counts as not part of the sync. |
+
+These are options for one mapping, under `settings.resources.<schema mapping name>`:
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `api` | `auto` | `auto` uses the identification rules for configuration items. `ire` and `table` choose the API. |
+| `id_field` | Unset | The field that holds the ID of the Infrahub node. |
+| `owner` | Unset | The configuration item that this one belongs to. |
+| `values` | `{}` | For each Infrahub field, the ServiceNow value of each Infrahub value. |
+| `columns` | `{}` | For each ServiceNow field, the expression that gives its value. |
+| `unmatched` | `keep` | What to do with the record of a deleted node. |
+| `query` | Unset | Compare with only these records. When a new record is not in the result of the query, the adapter deletes it again and reports an error, because the next sync would not find it. |
+
+Two options of the `infrahub-sync` command are limited when ServiceNow is the destination:
+
+- `--continue-on-error` stops the run. A peer that Infrahub could not load would look like a peer that was removed, and the sync would clear the field.
+- `--no-full-extract` needs `unresolved_references: fail`, because the nodes of an earlier run do not tell which peers they miss.
+
+### When a write fails
+
+A record that ServiceNow refuses does not stop the others. At the end, the run fails with one error that names each record and the reason, and the nodes that could not be written because their peer was refused. Correct the cause and run the sync again: it writes only what is missing.
+
+| Failure | Result and action |
+| --- | --- |
+| `ServiceNow stores '...' instead of '...'` | ServiceNow cut a long text, ignored a value that is not a choice, or a business rule changed it. Correct the value, or use `values` or `columns`. |
+| `the identification rules of ServiceNow match it with ...` | The node was not written. See [How records are matched](#how-records-are-matched). |
+| `` `query` leaves out its record `` | The sync stops before it writes, because it would create a second record for the node. Change `query` so that it includes the record. |
+| `holds ... rows that the account cannot read` | The sync stops before it writes, because it could create a record that exists. Give the user a role that can read all rows of the table. |
+| `the table has no such field` | ServiceNow ignores a field that it does not have. Check the name in the mapping. |
+| HTTP 401 or 403 for a whole request | The run stops. Check the credentials and the roles of the user. |
+| HTTP 429, 502, 503 or 504, timeout, dropped connection | The adapter tries again. The request can have arrived the first time, so the adapter sends it in a form that creates no second record. |
+| The run is stopped in the middle | Run it again. It finds the records that are written, and continues. |
+
 ## Connection settings
 
-Set `source.name: servicenow` and configure the connection under `source.settings`. An unknown setting stops the run.
+Set `source.name` or `destination.name` to `servicenow` and configure the connection under its `settings`. An unknown setting stops the run.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -215,7 +437,7 @@ Set `source.name: servicenow` and configure the connection under `source.setting
 | `page_size` | `1000` | Rows per request, at most 10000. Set a smaller value when ServiceNow cancels requests that run too long. |
 | `timeout` | `60` | Seconds to wait for an answer. |
 | `max_retry_after` | `300` | Longest time in seconds that the run waits when ServiceNow asks it to. |
-| `unresolved_references` | `fail` | What to do with a reference to a record that is not loaded, for every mapping. See below. |
+| `unresolved_references` | `fail` | What to do with a reference to a record that is not loaded, for every mapping. See below, and [Settings for writing](#settings-for-writing) for a destination. |
 | `resources` | `{}` | Options for one schema mapping, under its name. |
 
 ## Options for one mapping
@@ -244,7 +466,7 @@ source:
         unresolved_references: skip
 ```
 
-## Failure handling
+## Failure handling when reading
 
 | Failure | Result and action |
 | --- | --- |

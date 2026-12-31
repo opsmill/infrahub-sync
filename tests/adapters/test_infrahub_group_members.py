@@ -356,6 +356,8 @@ def test_generic_members_are_read_by_their_kind_and_unmapped_members_are_skipped
     # InfraCable has no DiffSync model: its member is skipped, not read.
     assert not _id_reads(server, "InfraCable")
     assert "Unable to map 'cable-1' with kind 'InfraCable' - Ignored" in caplog.text
+    # A destination that clears fields can tell this group from one that lost a member.
+    assert list((adapter.incomplete_relationships or {}).values()) == [{"members"}]
 
 
 def test_peers_of_an_identifier_relationship_are_read_in_pages_too() -> None:
