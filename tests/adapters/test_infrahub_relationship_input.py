@@ -58,17 +58,21 @@ def test_a_required_field_says_its_form(kind: str, *, takes_objects: bool) -> No
 @pytest.mark.parametrize(
     "answer",
     [
+        pytest.param(None, id="null-answer"),
+        pytest.param([], id="answer-not-an-object"),
         pytest.param({}, id="no-answer"),
         pytest.param({"relationship_input": None}, id="type-missing"),
         pytest.param({"relationship_input": {"inputFields": None}}, id="not-an-input-type"),
+        pytest.param({"relationship_input": {"inputFields": [None]}}, id="null-field"),
         pytest.param({"relationship_input": {"inputFields": [{"name": "name"}]}}, id="field-missing"),
-        pytest.param(_answer_with(None), id="field-without-type"),
+        pytest.param({"relationship_input": {"inputFields": [{"name": "members"}]}}, id="field-without-type"),
+        pytest.param(_answer_with(None), id="field-with-null-type"),
         pytest.param(_answer_with({"kind": "SCALAR", "ofType": None}), id="other-kind"),
         pytest.param(_answer_with({"kind": "NON_NULL", "ofType": None}), id="wrapper-without-type"),
         pytest.param(_answer_with({"kind": "NON_NULL", "ofType": {"kind": "SCALAR"}}), id="other-required-kind"),
     ],
 )
-def test_an_answer_that_names_neither_form_is_refused(answer: dict[str, Any]) -> None:
+def test_an_answer_that_names_neither_form_is_refused(answer: object) -> None:
     """The form is never guessed: a write in the wrong form is refused by the server with its whole group."""
     with pytest.raises(RelationshipInputUnreadableError, match="`members` in the type `CoreStandardGroupCreateInput`"):
         takes_relationship_objects(_AnsweringClient(answer))  # ty: ignore[invalid-argument-type]

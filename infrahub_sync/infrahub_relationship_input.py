@@ -117,9 +117,9 @@ def _without_link_owner(peers: Any) -> Any:  # the value of `peer` or `peers`
     return peers
 
 
-def _probed_field_kind(answer: Mapping[str, Any]) -> str | None:
+def _probed_field_kind(answer: object) -> str | None:
     """The GraphQL kind of the probed field without its non-null wrapper, or `None` when the answer has none."""
-    probed_type = answer.get("relationship_input")
+    probed_type = answer.get("relationship_input") if isinstance(answer, Mapping) else None
     fields = probed_type.get("inputFields") if isinstance(probed_type, Mapping) else None
     for field in fields if isinstance(fields, list) else ():
         if isinstance(field, Mapping) and field.get("name") == _PROBED_FIELD:
