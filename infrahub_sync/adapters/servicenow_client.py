@@ -1,4 +1,4 @@
-"""Read-only ServiceNow Table API client and the validated source settings."""
+"""ServiceNow REST client, for the Table API and the CMDB identification API, and the validated settings."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import math
 import os
 import random
 import re
+import threading
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -15,7 +16,8 @@ from urllib.parse import SplitResult, quote, quote_plus, urlsplit
 
 import requests
 import structlog
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from requests.adapters import HTTPAdapter
 from requests.auth import AuthBase, HTTPBasicAuth
 
 if TYPE_CHECKING:
@@ -24,6 +26,8 @@ if TYPE_CHECKING:
 logger = structlog.get_logger(__name__)
 
 TABLE_API = "/api/now/table/"
+BATCH_API = "/api/now/v1/batch"
+IRE_API = "/api/now/identifyreconcile"
 TOKEN_PATH = "/oauth_token.do"
 TOKEN_REQUEST = "OAuth token"  # names the request in errors and logs, as a table does for a read
 HEADERS = {"Accept": "application/json"}
@@ -53,7 +57,7 @@ _SEPARATOR = re.compile(r"(?<!\^)\^(?!\^)")
 
 
 class ServicenowError(ValueError):
-    """A ServiceNow read that failed, with a message that holds no credentials."""
+    """A ServiceNow request that failed, with a message that holds no credentials."""
 
 
 def query_alternatives(query: str) -> list[list[str]]:
@@ -116,6 +120,7 @@ class ServicenowLink(BaseModel):
     match: str
     value: str
     query: str = ""
+    remove: bool = False  # destination: delete the links of peers that the Infrahub node does not have
 
     _query = field_validator("query")(_checked_query)
 
@@ -133,6 +138,57 @@ class ServicenowLink(BaseModel):
         return value
 
 
+def stored_text(value: Any) -> str:
+    """Return a value as the text that ServiceNow stores and returns."""
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)
+
+
+class ServicenowOwner(BaseModel):
+    """The CI that a dependent CI belongs to, such as the device of an interface.
+
+    ServiceNow identifies such a CI by its own fields and its relationship to the other one.
+    """
+
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+    field: str  # a relationship of the kind, or a path through peers: `interface.device`
+    relation: str = "Owns::Owned by"
+    side: Literal["parent", "child"] = "parent"  # the side of the relationship type that the owner takes
+
+
+class ServicenowUnmatched(BaseModel):
+    """What happens to a record that an earlier sync wrote and whose Infrahub node is gone."""
+
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+    action: Literal["keep", "retire", "delete"] = "keep"
+    set: dict[str, str] = Field(default_factory=dict)  # retire: the fields to set, with their values
+    limit: int = Field(default=100, ge=0)  # refuse a sync that would retire or delete more records
+
+    @model_validator(mode="before")
+    @classmethod
+    def _text_values(cls, data: Any) -> Any:
+        if isinstance(data, dict) and isinstance(data.get("set"), dict):
+            return {**data, "set": {name: stored_text(value) for name, value in data["set"].items()}}
+        return data
+
+    @model_validator(mode="after")
+    def _retire_fields(self) -> ServicenowUnmatched:
+        if (self.action == "retire") != bool(self.set):
+            msg = "`set` names the fields that `action: retire` changes, and belongs to that action only"
+            raise ValueError(msg)
+        if any(not is_column(name) or name == "sys_id" for name in self.set):
+            msg = "`set` must hold names of fields of the table"
+            raise ValueError(msg)
+        return self
+
+
+# The options of a schema mapping that only a ServiceNow destination uses.
+DESTINATION_OPTIONS = frozenset({"api", "values", "columns", "owner", "id_field", "unmatched"})
+
+
 class ServicenowResource(BaseModel):
     """Options of one schema mapping, under `settings.resources.<schema mapping name>`."""
 
@@ -141,6 +197,43 @@ class ServicenowResource(BaseModel):
     links: dict[str, ServicenowLink] = Field(default_factory=dict)
     unresolved_references: Literal["fail", "drop", "skip"] | None = None  # None: the source setting
     skip_invalid_records: bool = False
+    api: Literal["auto", "ire", "table"] = "auto"  # auto: ire for a table of the CMDB
+    values: dict[str, dict[str, str]] = Field(default_factory=dict)  # field: {Infrahub value: ServiceNow value}
+    columns: dict[str, str] = Field(default_factory=dict)  # ServiceNow field: Jinja expression over the node
+    owner: ServicenowOwner | None = None
+    id_field: str | None = None  # the ServiceNow field that holds the id of the Infrahub node
+    unmatched: ServicenowUnmatched = Field(default_factory=ServicenowUnmatched)
+
+    @field_validator("values", mode="before")
+    @classmethod
+    def _value_texts(cls, value: Any) -> Any:
+        if not isinstance(value, dict):
+            return value
+        return {
+            field: {stored_text(key): stored_text(item) for key, item in items.items()}
+            if isinstance(items, dict)
+            else items
+            for field, items in value.items()
+        }
+
+    @field_validator("columns")
+    @classmethod
+    def _column_names(cls, value: dict[str, str]) -> dict[str, str]:
+        for name in value:
+            if not is_column(name) or name == "sys_id":
+                msg = f"'{name}' is not a field that the adapter can write"
+                raise ValueError(msg)
+        return value
+
+    @model_validator(mode="after")
+    def _id_field(self) -> ServicenowResource:
+        if self.id_field is not None and (not is_column(self.id_field) or self.id_field == "sys_id"):
+            msg = f"id_field: '{self.id_field}' is not a field that the adapter can write"
+            raise ValueError(msg)
+        if self.unmatched.action != "keep" and self.id_field is None:
+            msg = "unmatched needs id_field, which tells the records of this sync from the other records of the table"
+            raise ValueError(msg)
+        return self
 
     _query = field_validator("query")(_checked_query)
 
@@ -172,12 +265,21 @@ class ServicenowSettings(BaseModel):
     timeout: float = Field(default=60, gt=0, allow_inf_nan=False)
     max_retry_after: float = Field(default=300, gt=0, allow_inf_nan=False)
     unresolved_references: Literal["fail", "drop", "skip"] = "fail"
+    discovery_source: str | None = None  # destination: a choice of cmdb_ci.discovery_source
+    write_batch_size: int = Field(default=100, gt=0, le=250)
+    write_concurrency: int = Field(default=4, gt=0, le=16)
+    stored_differently: Literal["fail", "warn"] = "fail"  # when ServiceNow does not store a value as it was sent
     resources: dict[str, ServicenowResource] = Field(default_factory=dict)
 
 
 def is_field_name(value: str) -> bool:
     """Return whether `value` can name a field, dotted through references or not."""
     return _FIELD_NAME.fullmatch(value) is not None
+
+
+def is_column(value: str) -> bool:
+    """Return whether `value` names a field of the table itself, which the adapter can write."""
+    return is_field_name(value) and "." not in value
 
 
 def table_name(value: str) -> str:
@@ -238,7 +340,7 @@ def _retry_after_seconds(value: str | None) -> float | None:
     return max(0.0, (when - datetime.now(timezone.utc)).total_seconds())
 
 
-def _backoff(attempt: int) -> float:
+def backoff(attempt: int) -> float:
     """Return an exponential delay with random jitter, between 1 s and the cap."""
     return random.uniform(1.0, max(1.0, min(BACKOFF_CAP, BACKOFF_BASE * 2**attempt)))
 
@@ -261,9 +363,9 @@ def _no_auth(request: requests.PreparedRequest) -> requests.PreparedRequest:
 
 
 class ServicenowClient:
-    """Read-only client for the Table API: follows the next links and retries temporary failures.
+    """Client that follows the next links of a read and retries temporary failures.
 
-    With OAuth it also sends POST requests, to the token endpoint only.
+    A source only reads. A destination also calls `call`, from several threads.
     """
 
     def __init__(self, settings: dict[str, Any]) -> None:
@@ -274,11 +376,14 @@ class ServicenowClient:
                 f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}"
                 for error in exc.errors(include_url=False, include_context=False, include_input=False)
             )
-            msg = f"ServiceNow: invalid source settings: {problems}"
+            msg = f"ServiceNow: invalid settings: {problems}"
             raise ValueError(msg) from None
         self.base_url = self._origin(self.options.url or self._environment(self.options.url_env))
         self.session = requests.Session()
+        self.session.mount(self.base_url, HTTPAdapter(pool_maxsize=max(10, self.options.write_concurrency)))
         self.request_count = 0
+        self._token_lock = threading.Lock()
+        self._token_number = 0
         self._token_form: dict[str, str] = {}  # empty: Basic authentication
         self._has_token = False
         self._token_accepted = False  # whether ServiceNow accepted the current token at least once
@@ -342,26 +447,99 @@ class ServicenowClient:
         return f": {text[:MAX_ERROR_LENGTH]}" if text else ""
 
     def _get(self, url: str, params: dict[str, str] | None, table: str) -> requests.Response:
-        """Send one GET request, with a new token when ServiceNow no longer accepts the current one."""
+        """Send one GET request."""
 
         def send() -> requests.Response:
             return self.session.get(
                 url, params=params, headers=HEADERS, timeout=self.options.timeout, allow_redirects=False
             )
 
+        return self._authorized(send, table)
+
+    def _authorized(self, send: Callable[[], requests.Response], table: str) -> requests.Response:
+        """Send one request, with a new token when ServiceNow no longer accepts the current one."""
         if not self._token_form:
             return self._send(send, table)
-        if not self._has_token:
-            self._renew_token()
+        with self._token_lock:
+            if not self._has_token:
+                self._renew_token()
+            number = self._token_number
         response = self._send(send, table)
         # A token can also expire before its first use, while a retry waits.
-        if response.status_code == 401 and (self._token_accepted or time.monotonic() >= self._token_expires):
-            logger.info("ServiceNow no longer accepts the OAuth token, asking for a new one", table=table)
-            self._renew_token()
-            response = self._send(send, table)
+        if response.status_code == 401:
+            with self._token_lock:
+                renewed = self._token_number != number  # by another thread, while this one waited
+                if not renewed and (self._token_accepted or time.monotonic() >= self._token_expires):
+                    logger.info("ServiceNow no longer accepts the OAuth token, asking for a new one", table=table)
+                    self._renew_token()
+                    renewed = True
+            if renewed:
+                response = self._send(send, table)
         if response.status_code != 401:
             self._token_accepted = True
         return response
+
+    def call(self, path: str, body: dict[str, Any], name: str, params: dict[str, str] | None = None) -> tuple[int, Any]:
+        """Send one POST request, and return its status and its JSON body, or an error text.
+
+        A temporary failure is sent again, also when it is not known whether ServiceNow handled the
+        request. So every write must have the same result when it runs twice.
+        """
+
+        def send() -> requests.Response:
+            return self.session.post(
+                f"{self.base_url}{path}",
+                params=params,
+                json=body,
+                headers=HEADERS,
+                timeout=self.options.timeout,
+                allow_redirects=False,
+            )
+
+        response = self._authorized(send, name)
+        if response.status_code in {401, 403}:
+            msg = (
+                f"ServiceNow: {name}: HTTP {response.status_code}{self._error_text(response)} (check the credentials,"
+                " and whether the account has a role that can use this API)"
+            )
+            raise ServicenowError(msg)
+        if response.status_code == 200:
+            try:
+                return 200, response.json()
+            except ValueError:
+                msg = f"ServiceNow: {name}: the response is not JSON; the instance can be hibernating"
+                raise ServicenowError(msg) from None
+        return int(response.status_code or 0), f"HTTP {response.status_code}{self._error_text(response)}"
+
+    def safe_text(self, text: Any) -> str:
+        """Return a text that ServiceNow sent, without credentials and shortened."""
+        return " ".join(self._redact(str(text)).split())[:MAX_ERROR_LENGTH]
+
+    def rows_by_id(self, table: str, fields: Iterable[str], sys_ids: Iterable[str]) -> dict[str, dict[str, Any]]:
+        """Return the rows with these sys_ids, 200 at most, by sys_id. A row that is not there is left out."""
+        ids = list(sys_ids)
+        params = {
+            "sysparm_query": f"sys_idIN{','.join(ids)}",
+            "sysparm_fields": ",".join(sorted({"sys_id", *fields})),
+            "sysparm_display_value": "false",
+            "sysparm_exclude_reference_link": "true",
+            "sysparm_limit": str(len(ids)),
+        }
+        rows = self._rows(self._get(f"{self.base_url}{TABLE_API}{table_name(table)}", params, table), table)
+        return {self._sys_id(row, table): row for row in rows}
+
+    def is_cmdb_table(self, table: str) -> bool:
+        """Return whether a table extends the base table of the CMDB."""
+        levels = [f"{'super_class.' * level}name" for level in range(12)]
+        try:
+            rows = self.read(TableRead(table="sys_db_object", query=f"name={table_name(table)}", optional=set(levels)))
+        except ServicenowError as exc:
+            msg = f"{exc}. The adapter reads sys_db_object to choose the API; set `api` in settings.resources instead"
+            raise ServicenowError(msg) from None
+        if not rows:
+            msg = f"ServiceNow: the instance has no table {table}"
+            raise ServicenowError(msg)
+        return any(rows[0].get(level) == "cmdb" for level in levels)
 
     def _renew_token(self) -> None:
         """Ask ServiceNow for an access token, and use it for the next requests."""
@@ -397,7 +575,8 @@ class ServicenowClient:
             msg = f"ServiceNow: {TOKEN_REQUEST}: the response holds no valid access token; the instance can be hibernating"
             raise ServicenowError(msg)
         self._token_expires = time.monotonic() + lifetime if isinstance(lifetime, (int, float)) else math.inf
-        self._secrets.append(token)
+        self._secrets = [*self._secrets, token]
+        self._token_number += 1
         self.session.auth = BearerAuth(token)
         self._has_token = True
 
@@ -420,7 +599,7 @@ class ServicenowClient:
                 if attempt >= MAX_RETRIES:
                     msg = f"ServiceNow: {table}: {reason} after {MAX_RETRIES} retries"
                     raise ServicenowError(msg) from None
-                wait = _backoff(attempt)
+                wait = backoff(attempt)
             except requests.exceptions.RequestException as exc:
                 msg = f"ServiceNow: {table}: the request failed: {type(exc).__name__}"
                 raise ServicenowError(msg) from None
@@ -459,7 +638,7 @@ class ServicenowClient:
         if attempt >= MAX_RETRIES:
             msg = f"{failure}, after {MAX_RETRIES} retries"
             raise ServicenowError(msg)
-        return retry_after if retry_after is not None else _backoff(attempt)
+        return retry_after if retry_after is not None else backoff(attempt)
 
     def _rows(self, response: requests.Response, table: str) -> list[dict[str, Any]]:
         """Return the rows of a response, or raise when it does not hold a complete list."""
