@@ -276,7 +276,8 @@ that each `source` and `owner` setting names. It refuses the apply before any wr
   [The form of a relationship](#the-form-of-a-relationship)).
 
 A setting that breaks a rule, such as a repository as the owner, is refused earlier, when the destination
-adapter is built (`InfrahubLineageSettingsError`).
+adapter is built (`InfrahubLineageSettingsError`). The run records it as `lineage_refused`, with its cause
+and next action, as the first three refusals of this list.
 
 A planned write attempted before this call is refused (`LineageNotResolvedError`), so no value is
 written without a source.
@@ -323,7 +324,9 @@ Infrahub 1.12 and the next release, 1.13, take the relationships of a `<Kind>Cre
   start of a plan and once at the start of an apply. It sends one introspection query for the type of
   `members` in `CoreStandardGroupCreateInput`: an input object means the 1.13 form, and a list the 1.12
   form. Any other answer raises `RelationshipInputUnreadableError`, and an error of the request
-  propagates. Both stop the plan or the apply before any write.
+  propagates. Both stop the plan or the apply before any write. For the unreadable answer, the run
+  records the failure type `destination_schema_unavailable`, the message of the error as the cause, and
+  its next action (`infrahub_sync/service/failure_cause.py`).
 - **The answer.** `ResolvedLineage.relationship_objects` holds it for the plan or the apply that asked.
   No plan records it, because a team can upgrade the server between the plan and the apply.
 - **The change.** The SDK renders the 1.12 form. The checks that read the rendered input, such as the

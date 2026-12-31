@@ -73,6 +73,7 @@ For some failures the record names a cause that you can act on:
 - The `source` or `owner` setting names a node that does not exist in the destination.
 - The `owner` setting names a repository. See [The owner is a repository](../integrations/infrahub.mdx#the-owner-is-a-repository).
 - The saved plan records no import account, or the apply runs with a different import account than the plan. The cause names both accounts.
+- The GraphQL schema of Infrahub does not say in which form it takes a relationship. The `hint:` line says to check the destination `url` and the Infrahub version. See [The form of a relationship cannot be read](../integrations/infrahub.mdx#the-form-of-a-relationship-cannot-be-read).
 - The destination branch does not exist. The `hint:` line says to create it or to start the sync with `--branch <existing branch>`.
 - The destination schema changed since the plan was made, or the saved plan has a format version that this release does not support. The `hint:` line says to create a new plan.
 

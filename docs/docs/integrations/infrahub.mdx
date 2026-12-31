@@ -369,7 +369,7 @@ Create the node in Infrahub, or correct the `kind` and `name` and register a new
 
 ### The owner is a repository
 
-A version that an earlier release registered can name a repository as its `owner`. The plan or the apply then stops before it reads the source system and before it writes anything, with the failure type `lineage_refused` and this cause:
+A version that an earlier release registered can name a repository as its `owner`. The plan then stops before it reads the source system, and an apply stops before it writes anything. The run records the failure type `lineage_refused`, what to do next, and this cause:
 
 ```text
 `owner` kind `CoreRepository` is not one of the allowed kinds: CoreAccount, CoreAccountGroup
@@ -379,7 +379,13 @@ Register a new version that names an account or an account group as the owner, o
 
 ### The form of a relationship cannot be read
 
-The plan or the apply fails with the error `RelationshipInputUnreadableError`, and nothing is written. Infrahub answered, and its GraphQL schema shows neither of the two forms of a relationship that Infrahub Sync can write. Check the version of the destination Infrahub against [Infrahub versions](#infrahub-versions).
+The plan or the apply stops before it writes anything. The run records the failure type `destination_schema_unavailable`, what to do next, and this cause:
+
+```text
+Infrahub did not say in which form it takes the peers of a relationship: its GraphQL schema has no field `members` in the type `CoreStandardGroupCreateInput`, or the field is neither a list nor an input object. Infrahub Sync cannot write relationships without this answer. This stage stopped before it wrote anything to the destination.
+```
+
+Check that the `url` of the destination points to an Infrahub server, and that its version is one of the [Infrahub versions](#infrahub-versions) that Infrahub Sync writes to. Then start the run again.
 
 When Infrahub cannot be reached, or refuses the token, the failure names that cause instead.
 
