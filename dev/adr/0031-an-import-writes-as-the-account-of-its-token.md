@@ -103,6 +103,7 @@ peer:
 - An apply no longer reads the current peers of a node to find the edges that need the owner.
 - The kind of an `owner` is `CoreAccount` or `CoreAccountGroup`. A repository can still be a `source`.
 
-A create still sets the named owner on each value it writes. An update still never changes the owner of an attribute or of
-an edge that stays. The body above is unchanged. Where it says that an update puts the owner on the edges it adds, that an apply makes one more read
-when an owner is named, or that a repository can be an owner, this amendment takes precedence.
+A create still sets the named owner on each value it writes, except on an attribute it writes as null. An update still
+never changes the owner of an attribute or of an edge that stays. The body above is unchanged. Where it says that an
+update puts the owner on the edges it adds, that an apply makes one more read when an owner is named, or that a repository
+can be an owner, this amendment takes precedence.

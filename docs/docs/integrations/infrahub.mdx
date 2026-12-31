@@ -41,7 +41,7 @@ The sync also needs an Infrahub account with the [permissions listed below](#per
 
 You can use the same sync configuration to write to Infrahub 1.12 and to the next Infrahub release, 1.13. Infrahub 1.13 is not released, and its release date is not known.
 
-The two versions take the relationships of a create or an update in different forms ([opsmill/infrahub#12121](https://github.com/opsmill/infrahub/pull/12121)). Infrahub Sync asks Infrahub which form it takes, once at the start of each plan and once at the start of each apply, and writes that form. No setting changes this. When Infrahub Sync cannot read the answer, the plan or the apply stops before it writes anything; see [The form of a relationship cannot be read](#the-form-of-a-relationship-cannot-be-read).
+The two versions take the relationships of a create or an update in different forms ([opsmill/infrahub#12121](https://github.com/opsmill/infrahub/pull/12121)). Infrahub Sync asks Infrahub which form it takes, once at the start of each plan and once at the start of each apply, and writes that form. No setting changes this. When Infrahub Sync cannot read the answer, the plan or the apply stops before it writes any node; see [The form of a relationship cannot be read](#the-form-of-a-relationship-cannot-be-read).
 
 On Infrahub 1.13, an owner belongs to a whole relationship and not to one peer. [Owner](#owner) describes what a sync sets on each version.
 
@@ -253,7 +253,7 @@ A V2 file named a group as `source: data-sync`. When you convert a V2 file as [M
 
 There is no default owner. Name the team that is responsible for the data.
 
-- When the sync creates a node, it sets the owner on each attribute and on each relationship that it writes.
+- When the sync creates a node, it sets the owner on each attribute and on each relationship that it writes, except on an attribute that it writes with a null value. That attribute gets no owner from the sync, on any Infrahub version.
 - When the sync updates a node, it sends no owner, so an owner that a person set on an attribute or on a peer that stays does not change. An attribute with no owner stays without one. When the sync configuration names an owner, `runs plan` shows "The owner setting applies only to nodes this run creates."
 - When an update adds a peer to a relationship, or replaces the peer of a relationship to one peer, the new peer does not get the owner that the sync configuration names:
     - on Infrahub 1.13, the owners of the relationship apply to the new peer too, because an owner belongs to the whole relationship;
@@ -369,7 +369,7 @@ Create the node in Infrahub, or correct the `kind` and `name` and register a new
 
 ### The owner is a repository
 
-A version that an earlier release registered can name a repository as its `owner`. The plan then stops before it reads the source system, and an apply stops before it writes anything. The run records the failure type `lineage_refused`, what to do next, and this cause:
+A version that an earlier release registered can name a repository as its `owner`. The plan then stops before it reads the source system, and an apply stops before it writes any node. The run records the failure type `lineage_refused`, what to do next, and this cause:
 
 ```text
 `owner` kind `CoreRepository` is not one of the allowed kinds: CoreAccount, CoreAccountGroup
@@ -379,15 +379,17 @@ Register a new version that names an account or an account group as the owner, o
 
 ### The form of a relationship cannot be read
 
-The plan or the apply stops before it writes anything. The run records the failure type `destination_schema_unavailable`, what to do next, and this cause:
+The plan or the apply stops before it writes any node. The run records the failure type `destination_schema_unavailable`, what to do next, and this cause:
 
 ```text
-Infrahub did not say in which form it takes the peers of a relationship: its GraphQL schema has no field `members` in the type `CoreStandardGroupCreateInput`, or the field is neither a list nor an input object. Infrahub Sync cannot write relationships without this answer. This stage stopped before it wrote anything to the destination.
+Infrahub did not say in which form it takes the peers of a relationship: its GraphQL schema has no field `members` in the type `CoreStandardGroupCreateInput`, or the field is neither a list nor an input object. Infrahub Sync cannot write relationships without this answer. This stage stopped before it wrote any node to the destination.
 ```
 
 Check that the `url` of the destination points to an Infrahub server, and that its version is one of the [Infrahub versions](#infrahub-versions) that Infrahub Sync writes to. Then start the run again.
 
 When Infrahub cannot be reached, or refuses the token, the failure names that cause instead.
+
+A scheduled run that [writes to a branch for review](../plan-and-apply/proposed-change.mdx) creates its branch before it plans. When this failure, or an [owner that is a repository](#the-owner-is-a-repository), stops such a run, the branch stays in Infrahub without imported data. The next run of the schedule that writes changes and opens its Proposed Change deletes that branch. A run that ends with the outcome `no-change` does not delete it.
 
 ### Apply refuses the saved plan
 

@@ -177,8 +177,8 @@ not in the repository.
 
 [ADR 0078](0078-an-import-writes-the-relationship-form-that-the-server-takes.md): Infrahub 1.12 takes a relationship of a
 `<Kind>Create` or a `<Kind>Update` as its peers, and Infrahub 1.13 takes it as an object that holds the peers. Infrahub
-Sync asks the server which form it takes before the first write. For Infrahub 1.13, it changes the relationships in the
-input that `_generate_input_data` rendered, after the checks that read that input. An emptied one-peer relationship is
+Sync asks the server which form it takes before it writes any node. For Infrahub 1.13, it changes the relationships in
+the input that `_generate_input_data` rendered, after the checks that read that input. An emptied one-peer relationship is
 then sent as `{peer: null}`, and an emptied peer list as `{peers: []}`.
 
 A create that a resume sends as `<Kind>Update` carries no owner, as every other update. The body above is unchanged. The

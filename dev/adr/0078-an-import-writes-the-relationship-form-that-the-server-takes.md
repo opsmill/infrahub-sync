@@ -57,10 +57,10 @@ The SDK has the new form only on its `infrahub-develop` branch. Which SDK releas
 ### Infrahub Sync asks the server and changes the relationship form itself
 
 - **One question in each plan and each apply.** Infrahub Sync asks the server which form it takes at the start of a plan
-  and at the start of an apply, before the first write. The question reads the type of one relationship in the GraphQL
+  and at the start of an apply, before it writes any node. The question reads the type of one relationship in the GraphQL
   schema of the server. It does not read or compare version numbers.
-- **No answer, no write.** When the answer cannot be read, or does not say which form the server takes, the plan or the
-  apply is refused before any write.
+- **No node is written without an answer.** When the answer cannot be read, or does not say which form the server takes,
+  the plan or the apply is refused before it writes any node.
 - **The change is made after the checks.** The SDK renders each create and each update as before, and the checks before
   the write read that rendered input. Infrahub Sync then puts the peers of each relationship under `peer` or `peers` when
   the server takes objects. On Infrahub 1.12 the input is sent unchanged.
@@ -74,8 +74,9 @@ The SDK has the new form only on its `infrahub-develop` branch. Which SDK releas
 The rule is the same on Infrahub 1.12 and 1.13:
 
 - **A create sets the owner.** When the sync configuration names an owner, a create sets it on each attribute and on each
-  relationship that it writes. On Infrahub 1.13 the owner is set once for the whole relationship. On Infrahub 1.12 it is
-  set on each edge of the relationship.
+  relationship that it writes. It sends no owner for an attribute that it writes with a null value, on either version. On
+  Infrahub 1.13 the owner is set once for the whole relationship. On Infrahub 1.12 it is set on each edge of the
+  relationship.
 - **An update sends no owner.** The owner of an attribute, and of an edge that stays, does not change, also when there is
   none. When an update adds a peer, or replaces the peer of a relationship to one peer, the owners of the relationship
   apply to the new peer on Infrahub 1.13. On Infrahub 1.12 the new edge has no owner.
@@ -92,7 +93,11 @@ The rule is the same on Infrahub 1.12 and 1.13:
   account group, before its next plan. This applies on Infrahub 1.12 too, where Infrahub accepts a repository as an owner.
 - On Infrahub 1.12, a peer that an update adds no longer gets the configured owner. When an update replaces the peer of a
   relationship to one peer, the old edge ends with its owner, also an owner that a person set, and the new edge has none.
-  A team that wants an owner on the new edge sets it in Infrahub.
+  A team that wants an owner on the new edge sets it in Infrahub. Both cases were measured on Infrahub 1.12.7, where the
+  edges that stayed kept their owners. On `develop`, the owners of the relationship applied to the new peer.
+- A scheduled run with branch review creates its branch before the plan asks for the form or checks the `owner` setting.
+  When one of these refusals stops the run, the branch stays in Infrahub without imported data. The next run of the
+  schedule that writes changes and opens its Proposed Change deletes it. A run that ends with `no-change` does not.
 - Values and relationships written before this decision keep the owner they have.
 - The upgrade of Infrahub to 1.13 removes the owners of relationship edges and the repositories that own an attribute,
   according to the [upgrade note in the Infrahub repository](https://github.com/opsmill/infrahub/blob/develop/dev/specs/infp-753-rbac-owners-option-e/upgrade-note.md).

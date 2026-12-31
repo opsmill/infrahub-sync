@@ -266,7 +266,7 @@ as a possible partial write.
 
 Before the first write, the engine calls `InfrahubAdapter.resolve_lineage(saved_plan=manifest)`.
 It reads the import account, which is the account that owns the API token, and looks up the node
-that each `source` and `owner` setting names. It refuses the apply before any write when:
+that each `source` and `owner` setting names. It refuses the apply before it writes any node when:
 
 - the saved plan records no import account (`PlanLineageMissingError`);
 - the import account differs from the one the plan recorded (`ImportAccountMismatchError`, which
@@ -324,7 +324,7 @@ Infrahub 1.12 and the next release, 1.13, take the relationships of a `<Kind>Cre
   start of a plan and once at the start of an apply. It sends one introspection query for the type of
   `members` in `CoreStandardGroupCreateInput`: an input object means the 1.13 form, and a list the 1.12
   form. Any other answer raises `RelationshipInputUnreadableError`, and an error of the request
-  propagates. Both stop the plan or the apply before any write. For the unreadable answer, the run
+  propagates. Both stop the plan or the apply before it writes any node. For the unreadable answer, the run
   records the failure type `destination_schema_unavailable`, the message of the error as the cause, and
   its next action (`infrahub_sync/service/failure_cause.py`).
 - **The answer.** `ResolvedLineage.relationship_objects` holds it for the plan or the apply that asked.
