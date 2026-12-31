@@ -66,7 +66,7 @@ def _probed_field_kind(answer: Any) -> str | None:  # the answer is read without
 
 
 def relationship_objects(data: Mapping[str, Any], node_schema: MainSchemaTypesAPI) -> dict[str, Any]:
-    """Return the input `data` of a mutation, in the form of Infrahub 1.12, in the form of Infrahub 1.13.
+    """Convert the input `data` of a mutation from the form of Infrahub 1.12 to the form of Infrahub 1.13.
 
     A relationship becomes `{"peer": value}` or `{"peers": value}` by its cardinality, also when
     its value is None or an empty list. The owners that its peers name move to `owners` of the
@@ -88,11 +88,12 @@ def relationship_objects(data: Mapping[str, Any], node_schema: MainSchemaTypesAP
 
 
 def _relationship_object(value: Any, peers_key: str) -> dict[str, Any]:  # one peer, a list or None
-    peers = value if isinstance(value, list) else [value] if value else []
+    many = isinstance(value, list)
+    peers = value if many else [value] if value else []
     # A dict keeps one entry for each owner, in the order of the peers.
     owners = dict.fromkeys(peer[_LINK_OWNER] for peer in peers if peer.get(_LINK_OWNER))
     kept = [{key: item for key, item in peer.items() if key != _LINK_OWNER} for peer in peers]
-    converted: dict[str, Any] = {peers_key: kept if isinstance(value, list) else kept[0] if kept else None}
+    converted: dict[str, Any] = {peers_key: kept if many else next(iter(kept), None)}
     if owners:
         converted["owners"] = [{"id": owner} for owner in owners]
     return converted
