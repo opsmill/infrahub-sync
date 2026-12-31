@@ -467,7 +467,7 @@ def test_an_unreadable_answer_stops_the_sync_before_a_write(
 
     monkeypatch.setattr(adapter.client, "execute_graphql", _answer)
 
-    with pytest.raises(RelationshipInputUnreadableError, match="stopped before it wrote a node"):
+    with pytest.raises(RelationshipInputUnreadableError, match="stopped before it created or updated a node"):
         adapter.sync_from(_source())
 
     assert len(requests) == 1

@@ -35,7 +35,7 @@ class RelationshipInputUnreadableError(RuntimeError):
         super().__init__(
             "Infrahub did not say in which form it takes the peers of a relationship: its GraphQL schema has no "
             f"field `{_PROBED_FIELD}` in the type `{_PROBED_TYPE}`, or the field is neither a list nor an input "
-            "object. The sync stopped before it wrote a node. Check that the `url` of the destination points to an "
+            "object. The sync stopped before it created or updated a node. Check that the `url` of the destination points to an "
             "Infrahub server."
         )
 
