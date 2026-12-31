@@ -60,6 +60,14 @@ class ServicenowError(ValueError):
     """A ServiceNow request that failed, with a message that holds no credentials."""
 
 
+class IncompleteRowsError(ServicenowError):
+    """ServiceNow answered HTTP 200 without a complete list of rows."""
+
+
+# Key of a record that holds the fields ServiceNow left out, because the account cannot read them.
+UNREADABLE = "__unreadable"
+
+
 def query_alternatives(query: str) -> list[list[str]]:
     """Split an encoded query into its conditions, one list for each part that `^NQ` starts.
 
@@ -121,6 +129,7 @@ class ServicenowLink(BaseModel):
     value: str
     query: str = ""
     remove: bool = False  # destination: delete the links of peers that the Infrahub node does not have
+    set: dict[str, str] = Field(default_factory=dict)  # destination: other fields of a new link, with their values
 
     _query = field_validator("query")(_checked_query)
 
@@ -382,6 +391,7 @@ class ServicenowClient:
         self.session = requests.Session()
         self.session.mount(self.base_url, HTTPAdapter(pool_maxsize=max(10, self.options.write_concurrency)))
         self.request_count = 0
+        self.hidden_rows: dict[str, int] = {}  # for each table, the rows that exist and were not read
         self._token_lock = threading.Lock()
         self._token_number = 0
         self._token_form: dict[str, str] = {}  # empty: Basic authentication
@@ -515,17 +525,33 @@ class ServicenowClient:
         """Return a text that ServiceNow sent, without credentials and shortened."""
         return " ".join(self._redact(str(text)).split())[:MAX_ERROR_LENGTH]
 
-    def rows_by_id(self, table: str, fields: Iterable[str], sys_ids: Iterable[str]) -> dict[str, dict[str, Any]]:
-        """Return the rows with these sys_ids, 200 at most, by sys_id. A row that is not there is left out."""
+    def rows_by_id(
+        self, table: str, fields: Iterable[str], sys_ids: Iterable[str], query: str = ""
+    ) -> dict[str, dict[str, Any]]:
+        """Return the rows with these sys_ids, 200 at most, by sys_id.
+
+        A row that does not exist, or that `query` does not select, is left out.
+        """
         ids = list(sys_ids)
+        chosen = f"sys_idIN{','.join(ids)}"
+        parts = ["^".join([*conditions, chosen]) for conditions in query_alternatives(query)] if query else [chosen]
         params = {
-            "sysparm_query": f"sys_idIN{','.join(ids)}",
+            "sysparm_query": "^NQ".join(parts),
             "sysparm_fields": ",".join(sorted({"sys_id", *fields})),
             "sysparm_display_value": "false",
             "sysparm_exclude_reference_link": "true",
             "sysparm_limit": str(len(ids)),
         }
-        rows = self._rows(self._get(f"{self.base_url}{TABLE_API}{table_name(table)}", params, table), table)
+        for attempt in range(MAX_RETRIES):
+            try:
+                rows = self._rows(self._get(f"{self.base_url}{TABLE_API}{table_name(table)}", params, table), table)
+                break
+            except IncompleteRowsError as exc:
+                # ServiceNow can fail inside a request and answer HTTP 200, and accept the same request later.
+                if attempt == MAX_RETRIES - 1:
+                    raise
+                logger.warning("ServiceNow read failed, waiting before the next try", table=table, reason=str(exc))
+                time.sleep(backoff(attempt))
         return {self._sys_id(row, table): row for row in rows}
 
     def is_cmdb_table(self, table: str) -> bool:
@@ -668,7 +694,7 @@ class ServicenowClient:
                 f"ServiceNow: {table}: the response holds no complete list of rows{self._error_text(response)};"
                 " when ServiceNow cancelled the request because it ran too long, set a smaller page_size"
             )
-            raise ServicenowError(msg)
+            raise IncompleteRowsError(msg)
         return rows
 
     def _next_url(self, response: requests.Response, table: str) -> str | None:
@@ -747,8 +773,7 @@ class ServicenowClient:
             raise ServicenowError(msg)
         return str(sys_id)
 
-    @staticmethod
-    def _check_count(table: str, received: int, total: int | None) -> None:
+    def _check_count(self, table: str, received: int, total: int | None) -> None:
         logger.info("ServiceNow table read", table=table, rows=received, total=total)
         if total is None or received >= total:
             return
@@ -758,6 +783,7 @@ class ServicenowClient:
                 " give the account a role that can read this table"
             )
             raise ServicenowError(msg)
+        self.hidden_rows[table] = total - received
         logger.warning(
             "ServiceNow holds rows that the account cannot read, or deleted rows during the read",
             table=table,

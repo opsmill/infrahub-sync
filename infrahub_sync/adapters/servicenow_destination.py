@@ -17,6 +17,7 @@ import structlog
 from jinja2 import Environment, StrictUndefined, TemplateError
 
 from infrahub_sync.adapters.servicenow_client import (
+    UNREADABLE,
     ServicenowClient,
     ServicenowError,
     ServicenowLink,
@@ -45,6 +46,7 @@ if TYPE_CHECKING:
 logger = structlog.get_logger(__name__)
 
 SHOWN_PROBLEMS = 20
+INFRAHUB_ID = "infrahub:"  # what every value of `id_field` starts with
 
 
 def _local_id(node: DiffSyncModel) -> str:
@@ -57,7 +59,7 @@ def infrahub_id(kind: str, node_id: str) -> str:
     The prefix tells it from the value of another integration in the same field, and the kind from
     the records of other kinds in the same table.
     """
-    return f"infrahub:{kind}:{node_id}"
+    return f"{INFRAHUB_ID}{kind}:{node_id}"
 
 
 class ServicenowWriteError(ServicenowError):
@@ -109,7 +111,8 @@ class KindPlan:
     ire: bool = False
     rows: dict[str, dict[str, Any]] = field(default_factory=dict)
     # For each link, the sys_id of the link row by the record and the peer that it links.
-    link_rows: dict[str, dict[str, dict[str, str]]] = field(default_factory=dict)
+    # For each link: the record, its peers, and the rows of the link table that link them.
+    link_rows: dict[str, dict[str, dict[str, list[str]]]] = field(default_factory=dict)
 
 
 @dataclass(eq=False)
@@ -123,6 +126,7 @@ class Change:
     owner: PeerRef | None
     links: dict[str, list[PeerRef]]
     numeric: frozenset[str]
+    partial: frozenset[str] = frozenset()  # the fields and links that miss a peer
     sys_id: str | None = None
     changed: dict[str, str] = field(default_factory=dict)  # the fields to update, with their stored text
     changed_links: set[str] = field(default_factory=set)
@@ -262,6 +266,7 @@ class ServicenowDestination:
         self._incomplete: dict[str, set[str]] = defaultdict(set)
         self.changes: dict[PeerRef, Change] = {}
         self.gone: dict[str, list[str]] = {}  # for each kind, the records whose node is gone
+        self.partial_source = False  # the source can have left nodes out
         self._queue: list[Change] = []
         self._removals: list[tuple[str, str]] = []  # the kind and the sys_id
         self.failures: list[str] = []
@@ -277,6 +282,7 @@ class ServicenowDestination:
         for kind in self.plans:
             if kind not in self._nodes:
                 self._nodes[kind] = {node.get_unique_id(): node for node in source.get_all(kind)}
+        self.partial_source = bool(getattr(source, "continue_on_error", False))
         problems: list[str] = []
         for kind in kinds:
             plan = self.plans.get(kind)
@@ -287,9 +293,16 @@ class ServicenowDestination:
             for change in changes:
                 self.changes[change.ref] = change
                 if change.sys_id:
-                    self._compare(change)
+                    self._compare(change, problems)
             self._find_gone(plan, problems)
+            hidden = self.client.hidden_rows.get(plan.table)
+            if hidden and not plan.ire and any(change.sys_id is None for change in changes):
+                problems.append(
+                    f"{plan.kind}: {plan.table} holds {hidden} rows that the account cannot read, so the sync cannot tell"
+                    " which records exist. Give the account a role that can read them"
+                )
         self._find_twins(problems)
+        self._find_shared_serials(problems)
         if problems:
             self._raise(ServicenowError, f"{len(problems)} problems, and nothing was written", problems)
 
@@ -326,16 +339,23 @@ class ServicenowDestination:
         unresolved = plan.options.unresolved_references or self.unresolved
         for unique_id, node in self._nodes[plan.kind].items():
             missing: list[str] = []
+            partial: set[str] = set()
             cells: dict[str, Cell] = {}
             try:
                 for column in plan.columns:
                     lost = len(missing)
                     cell = self._cell(column, node, missing)
-                    if len(missing) == lost or unresolved != "drop":
-                        cells[column.name] = cell
-                links = {
-                    link.name: self._peers(getattr(node, link.name), link.reference, missing) for link in plan.links
-                }
+                    if len(missing) > lost:
+                        partial.add(column.name)
+                        if not cell:
+                            continue
+                    cells[column.name] = cell
+                links = {}
+                for link in plan.links:
+                    lost = len(missing)
+                    links[link.name] = self._peers(getattr(node, link.name), link.reference, missing)
+                    if len(missing) > lost:
+                        partial.add(link.name)
                 owner = self._owner(plan, node, missing)
             except (ValueError, TemplateError) as exc:
                 problems.append(f"{plan.kind} {unique_id}: {exc}")
@@ -347,7 +367,8 @@ class ServicenowDestination:
                         f"{plan.kind} {unique_id}: refers to {', '.join(missing[:3])}, not part of this sync"
                     )
                     continue
-                if unresolved == "skip":
+                needed = {column.name for column in plan.identity}
+                if unresolved == "skip" or needed & partial or (plan.ire and plan.options.owner and owner is None):
                     self._skipped.add(PeerRef(plan.kind, unique_id))
                     continue
             native_id = _local_id(node)
@@ -367,7 +388,8 @@ class ServicenowDestination:
                 and isinstance(getattr(node, column.attributes[0], None), (int, float))
                 and not column.values
             )
-            yield Change(plan, PeerRef(plan.kind, unique_id), native_id, cells, owner, links, numeric)
+            ref = PeerRef(plan.kind, unique_id)
+            yield Change(plan, ref, native_id, cells, owner, links, numeric, frozenset(partial))
 
     def _cell(self, column: Column, node: DiffSyncModel, missing: list[str]) -> Cell:
         if column.template is not None:
@@ -471,7 +493,7 @@ class ServicenowDestination:
         def held_by_another(row: dict[str, Any]) -> bool:
             """Return whether a row holds the id of another node, so it is not a record without a node."""
             holds = str(row.get(id_field) or "") if id_field else ""
-            return holds in live or (holds.startswith("infrahub:") and not holds.startswith(own))
+            return holds in live or (holds.startswith(INFRAHUB_ID) and not holds.startswith(own))
 
         waiting: list[Change] = []
         for change in changes:
@@ -510,7 +532,19 @@ class ServicenowDestination:
                         f" ({', '.join(found[:5])}). Remove the duplicates, or leave them out with `query`"
                     )
                 elif found:
+                    holds = str(plan.rows[found[0]].get(id_field) or "") if id_field else ""
+                    if holds and not holds.startswith(INFRAHUB_ID):
+                        problems.append(
+                            f"{plan.kind} {change.ref.unique_id}: {id_field} of the record {found[0]} holds an ID of another"
+                            " system. Choose another field for `id_field`"
+                        )
+                        continue
                     take(change, found[0])
+                elif any(column.name == "sys_id" for column in plan.identity):
+                    problems.append(
+                        f"{plan.kind} {change.ref.unique_id}: ServiceNow has no record with this sys_id. The adapter"
+                        " cannot create one, because ServiceNow gives the sys_id"
+                    )
             if len(later) == len(waiting):
                 break  # a peer that has no record yet: the record of this node does not exist either
             waiting = later
@@ -545,6 +579,20 @@ class ServicenowDestination:
                     for one, two in twins
                 )
 
+    def _find_shared_serials(self, problems: list[str]) -> None:
+        """Find new CIs with the serial number of another node, which ServiceNow would make one record."""
+        seen: dict[str, Change] = {}
+        for change in self.changes.values():
+            serial = change.cells.get("serial_number") if change.plan.ire else None
+            if not isinstance(serial, str) or not serial:
+                continue
+            other = seen.setdefault(serial, change)
+            if other is not change and not (other.sys_id and change.sys_id):
+                problems.append(
+                    f"{other.ref.kind} {other.ref.unique_id} and {change.ref.kind} {change.ref.unique_id} have the same"
+                    " serial number, so ServiceNow would take them for one record"
+                )
+
     def _identity(self, change: Change) -> tuple[str, ...] | None:
         parts: list[str] = []
         for column in change.plan.identity:
@@ -563,19 +611,26 @@ class ServicenowDestination:
     def _has_identity(node: DiffSyncModel) -> bool:
         return any(stored_text(value) for value in node.get_identifiers().values())
 
-    def _compare(self, change: Change) -> None:
+    def _compare(self, change: Change, problems: list[str]) -> None:
         """Compare a node with its row, in the form that ServiceNow stores."""
         plan, sys_id = change.plan, str(change.sys_id)
         row = plan.rows[sys_id]
         for name, cell in change.cells.items():
+            if name in row.get(UNREADABLE, ()):
+                problems.append(f"{plan.kind} {change.ref.unique_id}: the account cannot read {name} of its record")
+                continue
             stored = self._stored(row, cell, name)
             text = self._text(cell)
+            if text is not None and name in change.partial and stored:
+                # A peer is not part of this sync, so keep the peers that the record has.
+                text = ",".join(sorted({*text.split(","), *stored.split(",")}))
             if text is None or not same_text(text, stored, numeric=name in change.numeric):
                 change.changed[name] = stored
         for link in plan.links:
             stored_peers = plan.link_rows.get(link.name, {}).get(sys_id, {})
             planned = {self.sys_ids.get(ref) for ref in change.links[link.name]}
-            if planned - stored_peers.keys() or (link.option.remove and stored_peers.keys() - planned):
+            remove = link.option.remove and link.name not in change.partial
+            if planned - stored_peers.keys() or (remove and stored_peers.keys() - planned):
                 change.changed_links.add(link.name)
 
     def differences(self, change: Change) -> dict[str, tuple[Any, Any]]:
@@ -615,6 +670,12 @@ class ServicenowDestination:
         options = plan.options.unmatched
         self.gone[plan.kind] = []
         if options.action == "keep" or not plan.options.id_field:
+            return
+        if self.partial_source:
+            problems.append(
+                f"{plan.kind}: `unmatched` cannot be used with --continue-on-error, because a node that the source"
+                " leaves out would count as deleted"
+            )
             return
         # A node can be in Infrahub and have no planned record: `unresolved_references: skip` leaves it out.
         present = {infrahub_id(plan.kind, _local_id(node)) for node in self._nodes[plan.kind].values()}
@@ -721,12 +782,13 @@ class ServicenowDestination:
             record = RecordWrite(
                 label=f"{plan.kind} {change.ref.unique_id}",
                 table=plan.table,
-                values={name: self._text(change.cells[name]) or "" for name in names},
+                values={name: self._new_text(change, name) for name in names},
                 sys_id=change.sys_id,
                 ire=plan.ire,
                 native_key=change.native_id or None,
                 feed=plan.kind,
                 numeric=change.numeric,
+                query=plan.options.query,
             )
             owner = plan.options.owner
             if owner and change.owner and (change.sys_id is None or self._owner_changed(change)):
@@ -743,7 +805,18 @@ class ServicenowDestination:
                 self.refs[record.sys_id] = change.ref
             if record.error:
                 self._fail(change, record.error)
-            elif record.warning:
+        self._warn(records)
+
+    def _new_text(self, change: Change, name: str) -> str:
+        text = self._text(change.cells[name]) or ""
+        if name in change.partial and change.changed.get(name):
+            return ",".join(sorted({*text.split(","), *change.changed[name].split(",")}))
+        return text
+
+    @staticmethod
+    def _warn(records: Iterable[RecordWrite]) -> None:
+        for record in records:
+            if record.warning and not record.error:
                 logger.warning("ServiceNow stores another value", record=record.label, problem=record.warning)
 
     @staticmethod
@@ -771,12 +844,15 @@ class ServicenowDestination:
                     planned.add(peer)
                     if peer not in rows:
                         values = {link.option.match: sys_id, link.option.value: peer}
-                        added.append((change, RecordWrite(f"{link.name} {ref.unique_id}", table, values)))
-                if link.option.remove:
+                        values |= link.option.set
+                        record = RecordWrite(f"{link.name} {ref.unique_id}", table, values, query=link.option.query)
+                        added.append((change, record))
+                if link.option.remove and link.name not in change.partial:
                     label = f"{plan.kind} {change.ref.unique_id}"
                     by_label[label] = change
-                    removed.extend((table, row, label) for peer, row in rows.items() if peer not in planned)
+                    removed.extend((table, row, label) for peer in rows.keys() - planned for row in rows[peer])
             self.writer.write([record for _, record in added])
+            self._warn([record for _, record in added])
             for change, record in added:
                 if record.error:
                     self._fail(change, f"{record.label}: {record.error}")
@@ -784,12 +860,18 @@ class ServicenowDestination:
                 if request.error:
                     self._fail(by_label[request.label], f"{link.name}: {request.error}")
 
+    @property
+    def unfinished(self) -> bool:
+        """Return whether `finish` has something to do."""
+        return bool(self._queue or self._removals or self.failures)
+
     def finish(self) -> None:
         """Write what is left, then raise one error that lists the records that were not written."""
         self.flush()
         order = {kind: position for position, kind in enumerate(self.plans)}
         for kind in sorted({kind for kind, _ in self._removals}, key=lambda name: order[name], reverse=True):
-            self._remove(self.plans[kind], [sys_id for name, sys_id in self._removals if name == kind])
+            sys_ids = [sys_id for name, sys_id in self._removals if name == kind and sys_id not in self.refs]
+            self._remove(self.plans[kind], sys_ids)
         self._removals = []
         if self.failures:
             failures, self.failures = self.failures, []
@@ -808,6 +890,7 @@ class ServicenowDestination:
                 for sys_id in sys_ids
             ]
             self.writer.write(requests)
+            self._warn(requests)
         failed = [f"{request.label}: {request.error}" for request in requests if request.error]
         self.failures.extend(failed)
         logger.info(

@@ -40,7 +40,7 @@ FIELDS: dict[str, dict[str, int]] = {
     "cmdb_ci_network_adapter": {**CI_FIELDS, "cmdb_ci": 32, "mac_address": 40},
     "sys_user": {"name": 100, "user_name": 40, "active": 40},
     "sys_user_group": {"name": 100, "manager": 32},
-    "sys_user_grmember": {"group": 32, "user": 32},
+    "sys_user_grmember": {"group": 32, "user": 32, "source": 40},
     "sys_db_object": {"name": 80, **{f"{'super_class.' * level}name": 80 for level in range(1, 12)}},
 }
 CHOICES = {"install_status": {"1", "3", "6", "7"}}

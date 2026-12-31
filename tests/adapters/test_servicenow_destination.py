@@ -364,12 +364,113 @@ def test_duplicate_records_that_no_node_matches_do_not_matter(lab: Lab) -> None:
 
 
 def test_a_device_that_servicenow_takes_for_another_one_is_refused(lab: Lab) -> None:
-    lab.node(DEVICE, name="sw1", serial="S1", description="First")
-    lab.sync()
+    lab.instance.add("cmdb_ci_ip_switch", name="theirs", serial_number="S1", short_description="First")
     lab.node(DEVICE, name="sw2", serial="S1", description="Second")
-    with pytest.raises(ServicenowWriteError, match="which is the record of Device sw1, so it was not written"):
+    with pytest.raises(ServicenowWriteError, match="match it with a record that the diff did not match"):
         lab.sync()
-    assert lab.instance.named("cmdb_ci_netgear", "sw1")["short_description"] == "First"
+    [row] = lab.instance.rows("cmdb_ci").values()
+    assert (row["name"], row["short_description"]) == ("theirs", "First")
+
+
+def test_two_devices_with_one_serial_number_stop_the_sync_before_any_write(lab: Lab) -> None:
+    lab.node(DEVICE, name="sw1", serial="S1")
+    lab.node(DEVICE, name="sw2", serial="S1")
+    with pytest.raises(ServicenowError, match="Device sw1 and Device sw2 have the same serial number"):
+        lab.sync()
+    assert not lab.instance.calls
+
+
+def test_a_node_that_replaces_a_deleted_one_does_not_lose_its_record(lab: Lab) -> None:
+    lab.options(DEVICE)["unmatched"] = {"action": "delete"}
+    lab.node(DEVICE, name="old", serial="S1")
+    lab.sync()
+    lab.source.remove(lab.get(DEVICE, "old"))
+    lab.node(DEVICE, name="new", serial="S1")
+    with pytest.raises(ServicenowWriteError, match="Device new: not written"):
+        lab.sync()
+    lab.sync()
+    assert lab.instance.named("cmdb_ci", "new")
+    assert not changes(lab.diff())
+
+
+def test_the_id_of_another_system_is_not_replaced(lab: Lab) -> None:
+    lab.instance.add("cmdb_ci_ip_switch", name="sw1", correlation_id="other:1")
+    lab.node(DEVICE, name="sw1")
+    with pytest.raises(ServicenowError, match="holds an ID of another system"):
+        lab.sync()
+    assert not lab.instance.calls
+
+
+def test_a_sys_id_that_does_not_exist_stops_the_sync(lab: Lab) -> None:
+    lab.field(SITE, "name")["mapping"] = "sys_id"
+    lab.node(SITE, name="nosuch", latitude=1.0)
+    with pytest.raises(ServicenowError, match="ServiceNow has no record with this sys_id"):
+        lab.sync()
+    assert not lab.instance.calls
+
+
+@pytest.mark.parametrize("table", ["cmn_location", "sys_user_grmember"])
+def test_a_record_that_the_query_leaves_out_is_not_created_again_and_again(lab: Lab, table: str) -> None:
+    lab.small_inventory()
+    if table == "cmn_location":
+        lab.options(SITE)["query"] = "company=x"
+    else:
+        lab.options(GROUP)["links"]["members"]["query"] = "source=x"
+    for _ in range(2):
+        with pytest.raises(ServicenowWriteError, match="`query` leaves the record out"):
+            lab.sync()
+        assert not lab.instance.rows(table)
+
+
+def test_a_new_link_gets_the_fields_that_the_config_sets(lab: Lab) -> None:
+    lab.small_inventory()
+    lab.options(GROUP)["links"]["members"] |= {"query": "source=x", "set": {"source": "x"}}
+    lab.sync()
+    assert {row["source"] for row in lab.instance.rows("sys_user_grmember").values()} == {"x"}
+    assert not changes(lab.diff())
+
+
+def test_a_record_without_a_readable_identifier_stops_the_sync(lab: Lab) -> None:
+    sys_id = lab.instance.add("cmn_location", name="Paris")
+    lab.instance.add("cmn_location", name="Rome")
+    del lab.instance.tables["cmn_location"][sys_id]["name"]
+    lab.node(SITE, name="Paris")
+    with pytest.raises(ServicenowError, match=f"cannot read name of the record {sys_id}"):
+        lab.sync()
+    assert not lab.instance.calls
+
+
+# --- Peers that are not part of the sync
+
+
+def test_a_node_without_its_identifying_peer_is_left_out(lab: Lab) -> None:
+    lab.settings()["unresolved_references"] = "drop"
+    theirs = lab.instance.add("cmdb_ci_network_adapter", name="eth0")
+    lab.node(PORT, name="eth0", device="ghost")
+    lab.sync()
+    assert list(lab.instance.rows("cmdb_ci")) == [theirs]
+    assert not lab.instance.calls
+
+
+def test_links_stay_when_a_peer_is_not_part_of_the_sync(lab: Lab) -> None:
+    lab.small_inventory()
+    lab.sync()
+    lab.settings()["unresolved_references"] = "drop"
+    lab.options(GROUP)["links"]["members"]["remove"] = True
+    lab.source.remove(lab.get(USER, "Ben"))
+    lab.sync()
+    assert len(lab.instance.rows("sys_user_grmember")) == 2
+
+
+def test_every_row_of_a_removed_link_is_deleted(lab: Lab) -> None:
+    lab.small_inventory()
+    lab.sync()
+    row = next(iter(lab.instance.rows("sys_user_grmember").values()))
+    lab.instance.add("sys_user_grmember", group=row["group"], user=row["user"])
+    lab.options(GROUP)["links"]["members"]["remove"] = True
+    lab.get(GROUP, "NOC").members = []
+    lab.sync()
+    assert not lab.instance.rows("sys_user_grmember")
 
 
 def test_kinds_that_share_a_table_need_something_that_tells_their_records_apart(lab: Lab) -> None:
@@ -662,11 +763,14 @@ def test_too_many_gone_nodes_stop_the_sync_before_any_write(lab: Lab) -> None:
         (DEVICE, {"id_field": "name"}, "id_field: the mapping already writes to 'name'"),
         (DEVICE, {"unmatched": {"action": "delete"}}, "unmatched needs id_field"),
         (DEVICE, {"id_field": "correlation_id", "unmatched": {"action": "retire"}}, "`set` names the fields"),
+        (PORT, {"unmatched": {"action": "delete"}, "id_field": "correlation_id"}, "cannot be used with `filters`"),
         (PORT, {"owner": {"field": "name"}}, "must start with a field that has a `reference`"),
     ],
 )
 def test_a_config_that_cannot_work_is_refused(lab: Lab, kind: str, options: dict[str, Any], message: str) -> None:
     lab.settings()["resources"][kind] = options
+    if "filters" in message:
+        lab.config["schema_mapping"][2]["filters"] = [{"field": "name", "operation": "==", "value": "eth0"}]
     with pytest.raises(ValueError, match=message):
         lab.adapter()
 
@@ -752,3 +856,39 @@ def test_a_node_that_refers_to_a_skipped_node_is_skipped_too(lab: Lab) -> None:
     lab.node(PORT, name="eth0", device="sw1")
     lab.sync()
     assert not lab.instance.calls
+
+
+def test_a_sync_in_tiers_writes_the_later_tiers_after_a_failure(lab: Lab) -> None:
+    lab.small_inventory()
+    lab.node(SITE, name="refuse me")
+    lab.instance.refused["refuse me"] = "a business rule"
+    with pytest.raises(ServicenowWriteError, match="1 problems while writing"):
+        _tiers(lab).sync_in_tiers(parallel=True)
+    assert len(lab.instance.rows("cmdb_ci")) == 3
+
+
+def test_a_failure_is_reported_when_the_last_tier_has_no_difference(lab: Lab) -> None:
+    lab.node(SITE, name="refuse me")
+    lab.instance.refused["refuse me"] = "a business rule"
+    with pytest.raises(ServicenowWriteError, match="Site refuse me"):
+        _tiers(lab).sync_in_tiers(parallel=True)
+
+
+def test_a_source_that_left_nodes_out_deletes_no_record(lab: Lab) -> None:
+    lab.node(DEVICE, name="sw1")
+    lab.sync()
+    lab.source.remove(lab.get(DEVICE, "sw1"))
+    lab.options(DEVICE)["unmatched"] = {"action": "delete"}
+    lab.source.continue_on_error = True  # ty: ignore[unresolved-attribute]
+    with pytest.raises(ServicenowError, match="cannot be used with --continue-on-error"):
+        lab.sync()
+    assert lab.instance.named("cmdb_ci", "sw1")
+
+
+def test_a_read_that_fails_inside_servicenow_is_sent_again(lab: Lab) -> None:
+    lab.small_inventory()
+    adapter = lab.adapter()
+    diff = adapter.diff_from(lab.source, flags=FLAGS)
+    lab.instance.fail("/cmn_location", respond(200, {"error": {"message": "null"}, "result": []}))
+    adapter.sync_from(lab.source, diff=diff, flags=FLAGS)
+    assert not changes(lab.diff())

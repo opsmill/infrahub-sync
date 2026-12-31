@@ -65,6 +65,7 @@ class RecordWrite:
     owner_table: str = ""
     owner_relation: str = ""
     owner_is_parent: bool = True
+    query: str = ""  # what the next sync reads, which must hold the record
     numeric: frozenset[str] = frozenset()  # the fields that hold a number, so 1 and 1.0 are the same
     outcome: str = ""
     error: str = ""
@@ -179,26 +180,31 @@ class ServicenowWriter:
         ready: list[RecordWrite] = []
         for record in records:
             sys_id = found.get(id(record))
-            if record.error or not (sys_id is None or self._claim(sys_id, record)):
-                continue
-            ready.append(record)
+            if sys_id is not None:
+                record.error = (
+                    f"not written, because the identification rules of ServiceNow match it with"
+                    f" {self.claimed.get(sys_id) or 'a record that the diff did not match'}, {sys_id}. To update that"
+                    " record, use `identifiers` that both have, such as the serial number. To create another one,"
+                    " correct the values that are the same"
+                )
+            if not record.error:
+                ready.append(record)
         written = self._ire(ready, dry_run=False)
         for record in ready:
             sys_id = written.get(id(record))
             if record.error or sys_id is None:
                 continue
-            if self._claim(sys_id, record, already_written=True):
+            if self._claim(sys_id, record):
                 record.sys_id = sys_id
 
-    def _claim(self, sys_id: str, record: RecordWrite, *, already_written: bool = False) -> bool:
+    def _claim(self, sys_id: str, record: RecordWrite) -> bool:
         with self._lock:
             owner = self.claimed.setdefault(sys_id, record.label)
         if owner == record.label:
             return True
-        effect = "and changed that record" if already_written else "so it was not written"
         record.error = (
-            f"the identification rules of ServiceNow take this record for {sys_id}, which is the record of {owner},"
-            f" {effect}. Map a field that tells the two apart, such as the serial number"
+            f"the identification rules of ServiceNow match it with {sys_id}, the record of {owner}, and changed that"
+            " record. Correct the values that are the same, and run the sync again"
         )
         return False
 
@@ -425,7 +431,8 @@ class ServicenowWriter:
                 )
                 record.outcome = ""
                 continue
-            record.error = ""
+            if not record.ire:
+                record.error = ""  # the answer to the first try was lost, and the row exists
             problems = []
             for name, value in record.values.items():
                 stored = row.get(name)
@@ -436,9 +443,31 @@ class ServicenowWriter:
                     problems.append(f"{name}: ServiceNow stores '{kept}' instead of '{sent}'")
             text = "; ".join(problems)
             if text and self.options.stored_differently == "fail":
-                record.error = text
+                record.error = record.error or text
             else:
                 record.warning = text
+        self._check_query(table, [record for record in records if record.query and record.outcome])
+
+    def _check_query(self, table: str, records: Sequence[RecordWrite]) -> None:
+        """Check that the next sync finds the records, or it would create them again."""
+        by_query: dict[str, list[RecordWrite]] = defaultdict(list)
+        for record in records:
+            by_query[record.query].append(record)
+        for query, group in by_query.items():
+            found = self.client.rows_by_id(table, (), (str(record.sys_id) for record in group), query)
+            for record in group:
+                if str(record.sys_id) in found:
+                    continue
+                record.error = "`query` leaves the record out as it is now, so the next sync cannot find it"
+                if record.outcome != CREATED:
+                    continue
+                request = RowRequest("DELETE", table, str(record.sys_id), record.label)
+                self._batch([request])
+                record.error += (
+                    f". It could not be deleted again: {request.error}" if request.error else ". It was deleted again"
+                )
+                if not request.error:
+                    record.sys_id, record.outcome = None, ""
 
     def delete(self, records: Iterable[tuple[str, str, str]]) -> list[RowRequest]:
         """Delete rows, each given as table, sys_id and label. A row that is already gone is no error."""

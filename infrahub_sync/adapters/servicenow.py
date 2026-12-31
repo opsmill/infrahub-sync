@@ -18,6 +18,7 @@ from pydantic import ValidationError
 from infrahub_sync import FILTERS_OPERATIONS, DiffSyncMixin, DiffSyncModelMixin
 from infrahub_sync.adapters.servicenow_client import (
     DESTINATION_OPTIONS,
+    UNREADABLE,
     ServicenowClient,
     ServicenowError,
     ServicenowLink,
@@ -47,8 +48,6 @@ logger = structlog.get_logger(__name__)
 
 DISPLAY_SUFFIX = ".display_value"
 SHOWN_PROBLEMS = 20
-# Key of a record that holds the fields ServiceNow left out, because the account cannot read them.
-UNREADABLE = "__unreadable"
 
 
 class FieldValue(str):  # noqa: FURB189, SLOT000  # filters and Jinja need a real string that carries attributes
@@ -224,6 +223,7 @@ class ServicenowAdapter(DiffSyncMixin, Adapter):
     def _refuse_destination_options(self) -> None:
         for name, options in self.client.options.resources.items():
             used = sorted(DESTINATION_OPTIONS & options.model_fields_set)
+            used += [f"links.{link}" for link, option in options.links.items() if option.remove or option.set]
             if used:
                 msg = f"ServiceNow: {name}: {', '.join(used)} can only be used when ServiceNow is the destination"
                 raise ValueError(msg)
@@ -235,6 +235,12 @@ class ServicenowAdapter(DiffSyncMixin, Adapter):
         for element in self.config.schema_mapping:
             if element.name in plans:
                 msg = f"ServiceNow: {element.name} has two schema mappings, and a destination can only use one"
+                raise ValueError(msg)
+            if element.filters and self._options(element.name).unmatched.action != "keep":
+                msg = (
+                    f"ServiceNow: {element.name}: `unmatched` cannot be used with `filters`, because a node that a"
+                    " filter leaves out would count as deleted"
+                )
                 raise ValueError(msg)
             plan = plans[element.name] = plan_kind(element, self._options(element.name), environment, _template_paths)
             read = self._read_for(plan.table, plan.options.query)
@@ -265,12 +271,27 @@ class ServicenowAdapter(DiffSyncMixin, Adapter):
             )
             raise ValueError(msg)
         plan.rows = {row["sys_id"]: row for row in self._records(plan.table, plan.options.query)}
+        names = {column.name for column in plan.identity} | {plan.options.id_field}
+        self._refuse_unreadable(plan.table, plan.rows.values(), names)
         self._rows_read.add(model_name)
         for link in plan.links:
-            rows: dict[str, dict[str, str]] = defaultdict(dict)
-            for row in self._records(link.option.table, link.option.query):
-                rows[row[link.option.match]][row[link.option.value]] = row["sys_id"]
+            rows: dict[str, dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))
+            linked = self._records(link.option.table, link.option.query)
+            self._refuse_unreadable(link.option.table, linked, {link.option.match, link.option.value})
+            for row in linked:
+                rows[row[link.option.match]][row[link.option.value]].append(row["sys_id"])
             plan.link_rows[link.name] = rows
+
+    @staticmethod
+    def _refuse_unreadable(table: str, rows: Iterable[dict[str, Any]], names: set[str | None]) -> None:
+        """Raise when the account cannot read a field that finds records, or the sync would create them again."""
+        for row in rows:
+            if hidden := row.get(UNREADABLE, set()) & names:
+                msg = (
+                    f"ServiceNow: {table}: the account cannot read {', '.join(sorted(hidden))} of the record"
+                    f" {row['sys_id']}, so the sync cannot tell which records exist"
+                )
+                raise ServicenowError(msg)
 
     def diff_from(
         self,
@@ -315,6 +336,8 @@ class ServicenowAdapter(DiffSyncMixin, Adapter):
                 for attribute, (old, new) in destination.differences(change).items():
                     element.dest_attrs[attribute] = old
                     element.source_attrs[attribute] = new if new != old else f"{new} (another form of the same value)"
+        if destination.unfinished and not diff.has_diffs():
+            self._finish(destination)  # nothing calls `sync_from` for the last kinds when they have no difference
         return diff
 
     def _show_matched(self, destination: ServicenowDestination, source: Adapter, kind: str) -> None:
@@ -353,8 +376,14 @@ class ServicenowAdapter(DiffSyncMixin, Adapter):
         diff = diff or self.diff_from(source, diff_class=diff_class, flags=flags, callback=callback)
         diff = super().sync_from(source, flags=flags, callback=callback, diff=diff)
         if self.destination is not None:
-            self.destination.finish()
+            self.destination.flush()
+            self._finish(self.destination)
         return diff
+
+    def _finish(self, destination: ServicenowDestination) -> None:
+        """Remove records and report the failures, after the last of the kinds that `--parallel` writes in turn."""
+        if self._compared is not None and self._compared >= self._rows_read:
+            destination.finish()
 
     def _options(self, name: str) -> ServicenowResource:
         options = self.client.options.resources.get(name) or ServicenowResource()
