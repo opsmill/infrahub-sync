@@ -275,6 +275,8 @@ class ServicenowSettings(BaseModel):
     max_retry_after: float = Field(default=300, gt=0, allow_inf_nan=False)
     unresolved_references: Literal["fail", "drop", "skip"] = "fail"
     discovery_source: str | None = None  # destination: a choice of cmdb_ci.discovery_source
+    # destination: names this Infrahub in `id_field`, when several write to the same ServiceNow
+    infrahub_name: str = Field(default="", pattern=r"^[A-Za-z0-9_-]*$", max_length=30)
     write_batch_size: int = Field(default=100, gt=0, le=250)
     write_concurrency: int = Field(default=4, gt=0, le=16)
     stored_differently: Literal["fail", "warn"] = "fail"  # when ServiceNow does not store a value as it was sent

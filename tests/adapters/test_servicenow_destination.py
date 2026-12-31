@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -874,15 +875,45 @@ def test_a_failure_is_reported_when_the_last_tier_has_no_difference(lab: Lab) ->
         _tiers(lab).sync_in_tiers(parallel=True)
 
 
-def test_a_source_that_left_nodes_out_deletes_no_record(lab: Lab) -> None:
-    lab.node(DEVICE, name="sw1")
+def test_a_source_that_leaves_peers_out_is_refused(lab: Lab) -> None:
+    lab.small_inventory()
     lab.sync()
-    lab.source.remove(lab.get(DEVICE, "sw1"))
-    lab.options(DEVICE)["unmatched"] = {"action": "delete"}
     lab.source.continue_on_error = True  # ty: ignore[missing-attribute]
-    with pytest.raises(ServicenowError, match="cannot be used with --continue-on-error"):
+    lab.get(DEVICE, "sw1").site = None
+    with pytest.raises(ServicenowError, match="--continue-on-error cannot be used"):
         lab.sync()
-    assert lab.instance.named("cmdb_ci", "sw1")
+    assert lab.instance.named("cmdb_ci", "sw1")["location"]
+
+
+@pytest.mark.parametrize("policy", ["fail", "drop", "skip"])
+def test_a_peer_that_infrahub_could_not_name_is_not_a_removed_peer(lab: Lab, policy: str) -> None:
+    lab.options(GROUP)["links"]["members"]["remove"] = True
+    lab.small_inventory()
+    lab.sync()
+    lab.settings()["unresolved_references"] = policy
+    lab.get(DEVICE, "sw1").site = None
+    lab.get(GROUP, "NOC").members = ["Ana"]
+    cut_off = {"id-Device-sw1": {"site"}, "id-Group-NOC": {"members"}}
+    lab.source.incomplete_relationships = cut_off  # ty: ignore[missing-attribute]
+    if policy == "fail":
+        with pytest.raises(ServicenowError, match="Device sw1: refers to a peer of site, not part of this sync"):
+            lab.sync()
+    else:
+        if policy == "skip":
+            lab.source.remove(lab.get(PORT, "sw1__eth0"))  # its device is left out too
+            lab.source.remove(lab.get(PORT, "sw1__eth1"))
+        lab.sync()
+    assert lab.instance.named("cmdb_ci", "sw1")["location"]
+    assert len(lab.instance.rows("sys_user_grmember")) == 2
+
+
+def test_nodes_from_a_snapshot_need_complete_peers(lab: Lab) -> None:
+    lab.source.from_snapshot = True  # ty: ignore[missing-attribute]
+    lab.small_inventory()
+    lab.sync()
+    lab.options(DEVICE)["unresolved_references"] = "drop"
+    with pytest.raises(ServicenowError, match="--no-full-extract needs `unresolved_references: fail`"):
+        lab.sync()
 
 
 def test_a_read_that_fails_inside_servicenow_is_sent_again(lab: Lab) -> None:
@@ -925,3 +956,230 @@ def test_a_port_that_moves_to_another_device_leaves_the_first_one(lab: Lab, *, d
     assert {parent for parent, _, _ in lab.instance.relations} == {owner}
     assert len(lab.instance.relations) == (1 if direct else 2)
     assert not changes(lab.diff())
+
+
+def _owners(lab: Lab) -> set[str]:
+    names = {sys_id: row["name"] for sys_id, row in lab.instance.rows("cmdb_ci").items()}
+    return {names[parent] for parent, _, _ in lab.instance.relations}
+
+
+def _moved_port(lab: Lab) -> None:
+    """Write a port of sw1, then move it to sw2 in Infrahub."""
+    lab.options(PORT)["id_field"] = "correlation_id"
+    lab.node(DEVICE, name="sw1")
+    lab.node(DEVICE, name="sw2")
+    lab.node(PORT, name="eth0", device="sw1", local_id="p1")
+    lab.sync()
+    lab.source.remove(lab.get(PORT, "sw1__eth0"))
+    lab.node(PORT, name="eth0", device="sw2", local_id="p1")
+
+
+def test_a_move_that_stopped_halfway_is_completed_by_the_next_sync(lab: Lab) -> None:
+    _moved_port(lab)
+    adapter = lab.adapter()
+    diff = adapter.diff_from(lab.source, flags=FLAGS)
+    lab.instance.fail("/cmdb_rel_ci", respond(403, {"error": {"message": "x"}}))
+    with pytest.raises(ServicenowError):
+        adapter.sync_from(lab.source, diff=diff, flags=FLAGS)
+    assert _owners(lab) == {"sw1", "sw2"}
+    assert changes(lab.diff())
+    lab.sync()
+    assert _owners(lab) == {"sw2"}
+    assert not changes(lab.diff())
+
+
+def test_a_move_is_found_when_the_reference_field_was_cleared(lab: Lab) -> None:
+    _moved_port(lab)
+    lab.instance.named("cmdb_ci_network_adapter", "eth0")["cmdb_ci"] = ""
+    lab.sync()
+    assert _owners(lab) == {"sw2"}
+
+
+def test_the_former_owner_stays_when_servicenow_does_not_create_the_new_relationship(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _moved_port(lab)
+    monkeypatch.setattr(lab.instance, "_relate", lambda *_: None)
+    with pytest.raises(ServicenowWriteError, match="did not create the relationship to its owner"):
+        lab.sync()
+    assert _owners(lab) == {"sw1"}
+    assert changes(lab.diff())
+
+
+def test_the_relationship_to_an_owner_that_the_sync_does_not_know_stays(lab: Lab) -> None:
+    lab.small_inventory()
+    lab.sync()
+    chassis = lab.instance.add("cmdb_ci_rack", name="chassis")
+    port = lab.instance.named("cmdb_ci_network_adapter", "eth0")["sys_id"]
+    lab.instance.add("cmdb_rel_ci", parent=chassis, child=port, **{"type.name": "Owns::Owned by"})
+    assert not changes(lab.diff())
+    lab.sync()
+    assert _owners(lab) == {"sw1", "chassis"}
+
+
+def test_a_moved_port_without_an_id_field_is_refused_with_the_reason(lab: Lab) -> None:
+    _moved_port(lab)
+    del lab.options(PORT)["id_field"]
+    with pytest.raises(ServicenowWriteError, match="only `id_field` finds its record"):
+        lab.sync()
+
+
+# --- Records that must not be taken, repeated or deleted
+
+
+def test_a_node_does_not_take_the_record_of_a_node_that_is_left_out(lab: Lab) -> None:
+    lab.settings()["unresolved_references"] = "skip"
+    lab.node(SITE, name="Paris")
+    lab.node(DEVICE, name="sw1", serial="S1", site="Paris", local_id="X")
+    lab.sync()
+    lab.source.remove(lab.get(DEVICE, "sw1"))
+    lab.node(DEVICE, name="sw1-old", serial="S1", site="Atlantis", local_id="X")
+    lab.node(DEVICE, name="sw1", serial="S2", site="Paris", local_id="Y")
+    lab.sync()
+    stored = {(row["serial_number"], row["correlation_id"]) for row in lab.instance.rows("cmdb_ci").values()}
+    assert stored == {("S1", "infrahub:Device:X"), ("S2", "infrahub:Device:Y")}
+
+
+def test_a_device_is_not_deleted_while_a_port_of_infrahub_still_belongs_to_it(lab: Lab) -> None:
+    lab.options(DEVICE)["unmatched"] = {"action": "delete"}
+    _moved_port(lab)
+    lab.source.remove(lab.get(DEVICE, "sw1"))
+    lab.instance.refused[lab.instance.named("cmdb_ci", "eth0")["sys_id"]] = "locked"
+    with pytest.raises(ServicenowWriteError, match="not deleted, because the record of Port sw2__eth0 still refers"):
+        lab.sync()
+    assert lab.instance.named("cmdb_ci", "sw1")
+    lab.instance.refused.clear()
+    lab.sync()
+    assert _owners(lab) == {"sw2"}
+    assert {row["name"] for row in lab.instance.rows("cmdb_ci").values()} == {"sw2", "eth0"}
+
+
+def test_a_refused_peer_does_not_clear_the_field_of_a_loop(lab: Lab) -> None:
+    lab.node(SITE, name="France")
+    lab.node(SITE, name="A", parent="France")
+    lab.sync()
+    lab.get(SITE, "A").parent = "B"
+    lab.node(SITE, name="B", parent="C")
+    lab.node(SITE, name="C", parent="B")
+    lab.instance.refused["B"] = "rule"
+    with pytest.raises(ServicenowWriteError, match="Site A: parent not written, because Site B") as caught:
+        lab.sync()
+    assert "Site C: parent not written" in str(caught.value)
+    assert lab.instance.named("cmn_location", "A")["parent"] == lab.instance.named("cmn_location", "France")["sys_id"]
+
+
+@pytest.mark.parametrize("mode", ["fail", "warn"])
+def test_a_cut_identifier_does_not_create_one_more_record_on_each_run(lab: Lab, mode: str) -> None:
+    lab.settings()["stored_differently"] = mode
+    lab.node(SITE, name="x" * 120)
+    for _ in range(2):
+        with pytest.raises(ServicenowWriteError, match=r"could not find the record by name\. It was deleted again"):
+            lab.sync()
+    assert not lab.instance.rows("cmn_location")
+
+
+def test_a_number_that_servicenow_stores_in_another_form_finds_its_record(lab: Lab) -> None:
+    lab.config["schema_mapping"][0]["identifiers"] = ["name", "latitude"]
+    lab.node(SITE, name="Paris", latitude=48.0)
+    lab.instance.add("cmn_location", name="Paris", latitude="48")
+    assert not changes(lab.diff())
+
+
+def test_a_record_that_left_the_query_is_not_created_again(lab: Lab) -> None:
+    lab.config["schema_mapping"][1]["mapping"] = "cmdb_ci_rack"
+    lab.options(DEVICE).update(api="table", query="location=")
+    lab.config["schema_mapping"][1]["fields"].pop()
+    lab.node(DEVICE, name="r1")
+    lab.sync()
+    lab.instance.named("cmdb_ci_rack", "r1")["location"] = "somewhere"
+    with pytest.raises(ServicenowError, match="`query` leaves out its record"):
+        lab.sync()
+    assert len(lab.instance.rows("cmdb_ci_rack")) == 1
+
+
+def test_two_infrahubs_do_not_take_each_other_for_a_deleted_node(lab: Lab) -> None:
+    lab.settings()["infrahub_name"] = "production"
+    lab.node(DEVICE, name="sw1")
+    lab.sync()
+    assert lab.instance.named("cmdb_ci", "sw1")["correlation_id"] == "infrahub:production:Device:id-Device-sw1"
+    other = Lab()
+    other.instance = lab.instance
+    other.settings()["infrahub_name"] = "lab"
+    other.options(DEVICE)["unmatched"] = {"action": "delete"}
+    other.node(DEVICE, name="lab1")
+    other.sync()
+    assert lab.instance.named("cmdb_ci", "sw1")
+
+
+def test_a_generic_does_not_find_a_node_of_a_kind_that_does_not_implement_it(lab: Lab) -> None:
+    lab.field(PORT, "device")["reference"] = "GenericDevice"
+    lab.options(PORT).clear()
+    lab.options(PORT)["api"] = "table"
+    lab.source.schema = {"GenericDevice": SimpleNamespace(used_by=[DEVICE])}  # ty: ignore[missing-attribute]
+    lab.node(SITE, name="core")
+    lab.node(PORT, name="eth0", device="core")
+    with pytest.raises(ServicenowError, match="refers to GenericDevice 'core', not part of this sync"):
+        lab.sync()
+
+
+# --- Links
+
+
+@pytest.fixture(name="typed_links")
+def _typed_links(lab: Lab) -> tuple[str, str]:
+    """Link groups to users by `cmdb_rel_ci` rows of type T1. Return the sys_ids of one group and one user."""
+    lab.options(GROUP)["links"]["members"] = {
+        "table": "cmdb_rel_ci",
+        "match": "parent",
+        "value": "child",
+        "set": {"type": "T1"},
+        "remove": True,
+    }
+    lab.node(USER, name="Ana")
+    lab.node(GROUP, name="NOC", members=[])
+    lab.sync()
+    ids = lab.instance.named("sys_user_group", "NOC")["sys_id"], lab.instance.named("sys_user", "Ana")["sys_id"]
+    lab.instance.add("cmdb_rel_ci", parent=ids[0], child=ids[1], type="T2")
+    return ids
+
+
+@pytest.mark.usefixtures("typed_links")
+def test_a_link_of_another_type_is_neither_counted_nor_removed(lab: Lab) -> None:
+    lab.sync()
+    assert [row["type"] for row in lab.instance.rows("cmdb_rel_ci").values()] == ["T2"]
+    lab.get(GROUP, "NOC").members = ["Ana", "Ana"]
+    lab.sync()
+    assert sorted(row["type"] for row in lab.instance.rows("cmdb_rel_ci").values()) == ["T1", "T2"]
+    assert not changes(lab.diff())
+
+
+def test_a_relationship_that_appeared_since_the_diff_is_not_created_twice(
+    lab: Lab, typed_links: tuple[str, str]
+) -> None:
+    lab.get(GROUP, "NOC").members = ["Ana"]
+    adapter = lab.adapter()
+    diff = adapter.diff_from(lab.source, flags=FLAGS)
+    lab.instance.add("cmdb_rel_ci", parent=typed_links[0], child=typed_links[1], type="T1")
+    adapter.sync_from(lab.source, diff=diff, flags=FLAGS)
+    assert sorted(row["type"] for row in lab.instance.rows("cmdb_rel_ci").values()) == ["T1", "T2"]
+
+
+def test_link_rows_that_the_account_cannot_read_stop_the_sync(lab: Lab) -> None:
+    lab.small_inventory()
+    lab.sync()
+    lab.instance.hidden.add(next(iter(lab.instance.rows("sys_user_grmember"))))
+    with pytest.raises(ServicenowError, match="sys_user_grmember holds 1 rows that the account cannot read"):
+        lab.sync()
+    assert len(lab.instance.rows("sys_user_grmember")) == 2
+
+
+def test_values_apply_to_each_item_of_a_list(lab: Lab) -> None:
+    lab.options(GROUP).clear()
+    lab.options(GROUP)["values"] = {"members": {"b": "2", "a": "1"}}
+    lab.field(GROUP, "members").update(mapping="manager", reference=None)
+    lab.node(GROUP, name="NOC", members=["b", "a"])
+    lab.sync()
+    assert lab.instance.named("sys_user_group", "NOC")["manager"] == "1,2"
+    lab.get(GROUP, "NOC").members = ["c"]
+    with pytest.raises(ServicenowError, match="`values` has no ServiceNow value for 'c'"):
+        lab.sync()

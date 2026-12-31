@@ -28,11 +28,14 @@ from infrahub_sync.adapters.servicenow_client import (
     table_name,
 )
 from infrahub_sync.adapters.servicenow_destination import (
+    KindPlan,
     PeerRef,
     ServicenowDestination,
     column_environment,
+    infrahub_id,
     plan_kind,
 )
+from infrahub_sync.adapters.servicenow_writer import RELATIONS
 from infrahub_sync.adapters.utils import get_value
 
 if TYPE_CHECKING:
@@ -250,7 +253,7 @@ class ServicenowAdapter(DiffSyncMixin, Adapter):
                 read.required.add(plan.options.id_field)
             for link in plan.links:
                 self._read_for(link.option.table, link.option.query).required.update(
-                    (link.option.match, link.option.value)
+                    (link.option.match, link.option.value, *link.option.set)
                 )
         self._check_references()
         order = self.config.compute_order()
@@ -277,10 +280,37 @@ class ServicenowAdapter(DiffSyncMixin, Adapter):
         for link in plan.links:
             rows: dict[str, dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))
             linked = self._records(link.option.table, link.option.query)
-            self._refuse_unreadable(link.option.table, linked, {link.option.match, link.option.value})
+            self._refuse_unreadable(link.option.table, linked, {link.option.match, link.option.value, *link.option.set})
             for row in linked:
+                if any(str(row[name]) != value for name, value in link.option.set.items()):
+                    continue  # another kind of link between the same records
                 rows[row[link.option.match]][row[link.option.value]].append(row["sys_id"])
             plan.link_rows[link.name] = rows
+        self._load_owners(plan)
+        self._load_outside(plan)
+
+    def _load_owners(self, plan: KindPlan) -> None:
+        """Read the CI relationships that give the CIs of a kind their owner."""
+        owner = plan.options.owner
+        if owner is None or not plan.ire:
+            return
+        owned = "child" if owner.side == "parent" else "parent"
+        query = f"type.name={owner.relation}^{owned}.sys_class_nameINSTANCEOF{plan.table}"
+        owners: dict[str, dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))
+        for row in self.client.read(TableRead(table=RELATIONS, query=query, required={"parent", "child"})):
+            owners[str(row.get(owned) or "")][str(row.get(owner.side) or "")].append(row["sys_id"])
+        plan.owner_rows = owners
+
+    def _load_outside(self, plan: KindPlan) -> None:
+        """Find the records of this sync that `query` leaves out by now, so the sync does not create them again."""
+        id_field = plan.options.id_field
+        if not id_field or not plan.options.query:
+            return
+        prefix = infrahub_id(plan.kind, "", self.client.options.infrahub_name)
+        read = TableRead(table=plan.table, query=f"{id_field}STARTSWITH{prefix}", required={id_field})
+        plan.outside = {
+            str(row.get(id_field)): row["sys_id"] for row in self.client.read(read) if row["sys_id"] not in plan.rows
+        }
 
     @staticmethod
     def _refuse_unreadable(table: str, rows: Iterable[dict[str, Any]], names: set[str | None]) -> None:

@@ -84,7 +84,8 @@ destination:
           status: {Installed: 1, In Maintenance: 3, In Stock: 6, Retired: 7}
           application_class: {Application: cmdb_ci_appl, Web Server: cmdb_ci_web_server, Email Server: cmdb_ci_email_server}
       ServicenowInterface:
-        # ServiceNow identifies an interface by its name and its device.
+        # ServiceNow identifies an interface by its name and its device. id_field finds it after a move or a new name.
+        id_field: correlation_id
         owner: {field: device}
         values:
           status: {Installed: 1, In Maintenance: 3, In Stock: 6, Retired: 7}
@@ -102,6 +103,7 @@ destination:
         api: table
       ServicenowIpAddress:
         # ServiceNow identifies an IP address by its value and the device that has the interface.
+        id_field: correlation_id
         owner: {field: interface.device}
         columns:
           name: "{{ address | ip }}"

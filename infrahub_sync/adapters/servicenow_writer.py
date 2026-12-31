@@ -23,6 +23,7 @@ from infrahub_sync.adapters.servicenow_client import (
     TABLE_API,
     ServicenowClient,
     ServicenowError,
+    TableRead,
     backoff,
     table_name,
 )
@@ -35,6 +36,7 @@ logger = structlog.get_logger(__name__)
 T = TypeVar("T")
 
 CLASS_FIELD = "sys_class_name"
+RELATIONS = "cmdb_rel_ci"
 # An item with an error does not stop the others, ServiceNow keeps no incomplete item to use it
 # later, and two items that are the same CI are an error instead of one CI.
 IRE_OPTIONS = "partial_payloads:false,partial_commits:true,deduplicate_payloads:false,generate_summary:false"
@@ -45,6 +47,7 @@ IRE_HINTS = {
     "MISSING_MATCHING_ATTRIBUTES": "map the fields that the identification rule of the class needs, or set `api: table`",
 }
 READ_BACK_ROWS = 100
+RELATION_ROWS = 100  # the CIs in one query for relationships, so the address of the request stays short enough
 CREATED = "created"
 UPDATED = "updated"
 UNCHANGED = "unchanged"
@@ -67,6 +70,7 @@ class RecordWrite:
     owner_is_parent: bool = True
     query: str = ""  # what the next sync reads, which must hold the record
     numeric: frozenset[str] = frozenset()  # the fields that hold a number, so 1 and 1.0 are the same
+    found_by: frozenset[str] = frozenset()  # the fields by which the next sync finds the record
     outcome: str = ""
     error: str = ""
     warning: str = ""
@@ -95,6 +99,16 @@ def same_text(planned: str, stored: str, *, numeric: bool) -> bool:
         return Decimal(planned) == Decimal(stored)
     except InvalidOperation:
         return False
+
+
+def lookup_text(text: str, *, numeric: bool) -> str:
+    """Return one form for every text of the same number, to look a record up by it."""
+    if not numeric:
+        return text
+    try:
+        return format(Decimal(text).normalize(), "f")
+    except InvalidOperation:
+        return text
 
 
 def chunks(items: Sequence[T], size: int) -> list[Sequence[T]]:
@@ -183,9 +197,10 @@ class ServicenowWriter:
             if sys_id is not None:
                 record.error = (
                     f"not written, because the identification rules of ServiceNow match it with"
-                    f" {self.claimed.get(sys_id) or 'a record that the diff did not match'}, {sys_id}. To update that"
+                    f" {self.claimed.get(sys_id) or 'a record that the diff did not match'}, {sys_id}. To write to that"
                     " record, use `identifiers` that both have, such as the serial number. To create another one,"
-                    " correct the values that are the same"
+                    " correct the values that are the same. When the node was moved or renamed in Infrahub, only"
+                    " `id_field` finds its record, and it must be set before the move"
                 )
             if not record.error:
                 ready.append(record)
@@ -243,19 +258,18 @@ class ServicenowWriter:
         items = result.get("items") if isinstance(result, dict) else None
         if not isinstance(items, list):
             if len(records) > 1:  # one record can make the whole request fail, so find it
-                middle = len(records) // 2
-                return [
-                    record
-                    for half in (records[:middle], records[middle:])
-                    for record in self._ire_once(half, found, dry_run=dry_run, last=last)
-                ]
+                return self._ire_halves(records, found, dry_run=dry_run, last=last)
             records[0].error = str(answer) if status != 200 else "ServiceNow returned no result for this record"
             return []
         answers = {index: item for item in items for index in item.get("inputIndices") or []}
+        links = result.get("relations") if isinstance(result, dict) else None
+        refused = [error for link in links or [] for error in link.get("errors") or []]
+        if refused and len(records) > 1:  # the answer does not say whose relationship it is
+            return self._ire_halves(records, found, dry_run=dry_run, last=last)
         again: list[RecordWrite] = []
         for record, index in zip(records, positions, strict=True):
             item = answers.get(index, {})
-            errors = item.get("errors") or []
+            errors = [*(item.get("errors") or []), *refused]
             operation = str(item.get("operation") or "")
             sys_id = item.get("sysId")
             sys_id = sys_id if sys_id and sys_id != "Unknown" else None
@@ -269,6 +283,17 @@ class ServicenowWriter:
                 if not dry_run:
                     record.outcome = {"INSERT": CREATED, "NO_CHANGE": UNCHANGED}.get(operation, UPDATED)
         return again
+
+    def _ire_halves(
+        self, records: list[RecordWrite], found: dict[int, str | None], *, dry_run: bool, last: bool
+    ) -> list[RecordWrite]:
+        """Send the records again in two requests, to find the one that ServiceNow refuses."""
+        middle = len(records) // 2
+        return [
+            record
+            for half in (records[:middle], records[middle:])
+            for record in self._ire_once(half, found, dry_run=dry_run, last=last)
+        ]
 
     def _ire_error(self, errors: list[dict[str, Any]]) -> str:
         if not errors:
@@ -312,6 +337,7 @@ class ServicenowWriter:
     # --- Rows of any table ---
 
     def _write_rows(self, records: Sequence[RecordWrite]) -> None:
+        self._adopt_relations([record for record in records if record.table == RELATIONS and record.sys_id is None])
         requests = []
         for record in records:
             if record.sys_id is None:
@@ -331,6 +357,38 @@ class ServicenowWriter:
                 record.sys_id = request.sys_id if record.outcome else None
             else:
                 record.outcome = "" if request.error else UPDATED
+
+    def _adopt_relations(self, records: Sequence[RecordWrite]) -> None:
+        """Use a relationship that exists by now, such as one that the identification API created with a CI."""
+
+        def adopt(part: Sequence[RecordWrite]) -> None:
+            pairs = [(record.values.get("parent", ""), record.values.get("child", "")) for record in part]
+            rows = self.relations({parent for parent, _ in pairs}, {child for _, child in pairs})
+            for record, pair in zip(part, pairs, strict=True):
+                wanted = record.values.get("type")
+                record.sys_id = next(
+                    (
+                        row["sys_id"]
+                        for row in rows
+                        if (row["parent"], row["child"]) == pair and wanted in {None, row.get("type")}
+                    ),
+                    None,
+                )
+
+        self._run(adopt, [[part] for part in chunks(records, RELATION_ROWS)])
+
+    def relations(self, parents: Iterable[str], children: Iterable[str], name: str = "") -> list[dict[str, Any]]:
+        """Return the CI relationships from any of `parents` to any of `children`, or to any CI when one is empty."""
+        conditions = [
+            f"{side}IN{','.join(ids)}"
+            for side, ids in (("parent", sorted(parents)), ("child", sorted(children)))
+            if ids
+        ]
+        if name:
+            conditions.append(f"type.name={name}")
+        return self.client.read(
+            TableRead(table=RELATIONS, query="^".join(conditions), required={"parent", "child", "type"})
+        )
 
     def send_rows(self, requests: Sequence[RowRequest]) -> None:
         """Send requests on rows in batches. A request that fails gets an `error`."""
@@ -434,15 +492,21 @@ class ServicenowWriter:
             if not record.ire:
                 record.error = ""  # the answer to the first try was lost, and the row exists
             problems = []
+            unfindable = []
             for name, value in record.values.items():
                 stored = row.get(name)
+                same = stored is not None and same_text(value, str(stored), numeric=name in record.numeric)
+                if not same and name in record.found_by:
+                    unfindable.append(name)
                 if stored is None:
                     problems.append(f"{name}: the table has no such field, or the account cannot read it")
-                elif not same_text(value, str(stored), numeric=name in record.numeric):
+                elif not same:
                     sent, kept = self.client.safe_text(value)[:80], self.client.safe_text(stored)[:80]
                     problems.append(f"{name}: ServiceNow stores '{kept}' instead of '{sent}'")
             text = "; ".join(problems)
-            if text and self.options.stored_differently == "fail":
+            if unfindable and record.outcome == CREATED:
+                self._undo(record, f"{text}. The next sync could not find the record by {', '.join(unfindable)}")
+            elif text and self.options.stored_differently == "fail":
                 record.error = record.error or text
             else:
                 record.warning = text
@@ -459,15 +523,18 @@ class ServicenowWriter:
                 if str(record.sys_id) in found:
                     continue
                 record.error = "`query` leaves the record out as it is now, so the next sync cannot find it"
-                if record.outcome != CREATED:
-                    continue
-                request = RowRequest("DELETE", table, str(record.sys_id), record.label)
-                self._batch([request])
-                record.error += (
-                    f". It could not be deleted again: {request.error}" if request.error else ". It was deleted again"
-                )
-                if not request.error:
-                    record.sys_id, record.outcome = None, ""
+                if record.outcome == CREATED:
+                    self._undo(record, record.error)
+
+    def _undo(self, record: RecordWrite, reason: str) -> None:
+        """Delete a new record that the next sync would not find, because it would create another one."""
+        request = RowRequest("DELETE", record.table, str(record.sys_id), record.label)
+        self._batch([request])
+        if request.error:
+            record.error = f"{reason}. It could not be deleted again: {request.error}"
+            return
+        record.error = f"{reason}. It was deleted again"
+        record.sys_id, record.outcome = None, ""
 
     def delete(self, records: Iterable[tuple[str, str, str]]) -> list[RowRequest]:
         """Delete rows, each given as table, sys_id and label. A row that is already gone is no error."""

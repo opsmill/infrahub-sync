@@ -280,6 +280,10 @@ Two nodes with the same serial number stop the sync before it writes, because Se
 
 Set `id_field` to a text field that nothing else uses. `correlation_id` exists for every configuration item on the test instance, and `cmn_location` does not have it. When the field of a record already holds the ID of another system, the sync stops and does not replace it.
 
+Set `id_field` before the first sync for every kind whose nodes can get another name or another device, such as interfaces and IP addresses. Without it, the sync does not find the record of a moved interface, and reports it as an error in each run.
+
+When several Infrahub servers write to the same ServiceNow, set a different `infrahub_name` for each. It becomes part of the ID, so one sync does not take the records of the other for records of deleted nodes. Set it before the first sync, because the sync does not find records by an ID with another name.
+
 ### CMDB tables and other tables
 
 The adapter writes configuration items through the [Identification and Reconciliation API](https://www.servicenow.com/docs/r/zurich/api-reference/rest-apis/c_IdentifyReconcileAPI.html), so the identification and reconciliation rules of your CMDB apply. This needs `discovery_source`, which must be a value of the choice list of the field `discovery_source` on `cmdb_ci`. Ask your ServiceNow administrator to add a value for Infrahub, so that they can view which records it wrote, and can set rules for it.
@@ -303,7 +307,7 @@ resources:
     owner: {field: interface.device}
 ```
 
-The owner of an IP address is the device, not the interface, so `field` goes from the address to the interface to the device. The sync also creates the CI relationship `Owns::Owned by` between the two. When an address moves to an interface of another device, the sync creates the relationship to this device and removes the one to the former device. For a class that needs another relationship, set `relation`, and `side` for the side that the owner takes: `parent` or `child`.
+The owner of an IP address is the device, not the interface, so `field` goes from the address to the interface to the device. The sync also creates the CI relationship `Owns::Owned by` between the two. When an address moves to an interface of another device, the sync creates the relationship to this device and removes the one to the former device. A relationship to an owner that this sync does not write stays. For a class that needs another relationship, set `relation`, and `side` for the side that the owner takes: `parent` or `child`.
 
 ### Convert values
 
@@ -333,7 +337,7 @@ resources:
 A field that uses a [link table](#load-relationships-from-a-link-table) adds the missing links. It leaves other links in ServiceNow, because somebody else can have added them. Set these options of the link to change this:
 
 - `remove: true` removes the links that Infrahub does not have. A node whose peers are not all part of the sync keeps its links.
-- `set` gives the other fields of a new link, such as `set: {type: <sys_id of the relationship type>}` for `cmdb_rel_ci`.
+- `set` gives the other fields of a link, such as `set: {type: <sys_id of the relationship type>}` for `cmdb_rel_ci`. A link with other values in these fields counts as another link: the sync does not change or remove it.
 
 ### Retire or delete records
 
@@ -351,7 +355,8 @@ resources:
 
 - `retire` sets the fields in `set`. `delete` deletes the record.
 - It applies only to records that hold the ID of an Infrahub node of this kind in `id_field`. Records of other people and tools stay.
-- It cannot be used with `filters` in the same mapping, or with `--continue-on-error`, because a node that the sync leaves out would count as deleted.
+- It cannot be used with `filters` in the same mapping, because a node that the sync leaves out would count as deleted.
+- `delete` leaves a record when the record of a node still refers to it, for example because ServiceNow refused to move an interface to another device. The run reports it as an error.
 - When more than `limit` records would be retired or deleted, the sync stops before it writes. The default is 100.
 
 ServiceNow can delete other records with a record, such as the interfaces of a deleted device. View the diff before each sync when you use `delete`.
@@ -377,10 +382,11 @@ These are settings of the destination, in addition to the [connection settings](
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `discovery_source` | Unset | The source that ServiceNow records for configuration items. Required to write them through identification rules. |
+| `infrahub_name` | Unset | A name for this Infrahub in `id_field`, when several Infrahub servers write to the same ServiceNow. |
 | `write_batch_size` | `100` | Records in one request, at most 250. |
 | `write_concurrency` | `4` | Requests at the same time, at most 16. |
-| `stored_differently` | `fail` | `fail` reports a value that ServiceNow stored in another form as an error at the end of the run. `warn` writes it to the log. |
-| `unresolved_references` | `fail` | What to do with a node whose peer is not part of the sync. `fail` stops before the first write. `drop` writes the record without that peer, and leaves the node out when the peer is one of its identifiers or its `owner`. `skip` leaves the node out, and the nodes that refer to it. |
+| `stored_differently` | `fail` | `fail` reports a value that ServiceNow stored in another form as an error at the end of the run. `warn` writes it to the log. A new record whose `id_field` or identifiers are stored in another form is deleted again and reported with both values, because the next sync would not find it. |
+| `unresolved_references` | `fail` | What to do with a node whose peer is not part of the sync. `fail` stops before the first write. `drop` writes the record without that peer, and leaves the node out when the peer is one of its identifiers or its `owner`. `skip` leaves the node out, and the nodes that refer to it. A peer of a kind without a schema mapping counts as not part of the sync. |
 
 These are options for one mapping, under `settings.resources.<schema mapping name>`:
 
@@ -394,6 +400,11 @@ These are options for one mapping, under `settings.resources.<schema mapping nam
 | `unmatched` | `keep` | What to do with the record of a deleted node. |
 | `query` | Unset | Compare with only these records. When a new record is not in the result of the query, the adapter deletes it again and reports an error, because the next sync would not find it. |
 
+Two options of the `infrahub-sync` command are limited when ServiceNow is the destination:
+
+- `--continue-on-error` stops the run. A peer that Infrahub could not load would look like a peer that was removed, and the sync would clear the field.
+- `--no-full-extract` needs `unresolved_references: fail`, because the nodes of an earlier run do not tell which peers they miss.
+
 ### When a write fails
 
 A record that ServiceNow refuses does not stop the others. At the end, the run fails with one error that names each record and the reason, and the nodes that could not be written because their peer was refused. Correct the cause and run the sync again: it writes only what is missing.
@@ -402,6 +413,7 @@ A record that ServiceNow refuses does not stop the others. At the end, the run f
 | --- | --- |
 | `ServiceNow stores '...' instead of '...'` | ServiceNow cut a long text, ignored a value that is not a choice, or a business rule changed it. Correct the value, or use `values` or `columns`. |
 | `the identification rules of ServiceNow match it with ...` | The node was not written. See [How records are matched](#how-records-are-matched). |
+| `` `query` leaves out its record `` | The sync stops before it writes, because it would create a second record for the node. Change `query` so that it includes the record. |
 | `holds ... rows that the account cannot read` | The sync stops before it writes, because it could create a record that exists. Give the user a role that can read all rows of the table. |
 | `the table has no such field` | ServiceNow ignores a field that it does not have. Check the name in the mapping. |
 | HTTP 401 or 403 for a whole request | The run stops. Check the credentials and the roles of the user. |

@@ -69,6 +69,7 @@ class FakeInstance:
         self.calls: list[tuple[str, dict[str, Any]]] = []  # the POST requests: path and body
         self.failures: list[tuple[str, requests.Response | Exception, bool]] = []
         self.refused: dict[str, str] = {}  # a text in a record: the error of the business rule that refuses it
+        self.hidden: set[str] = set()  # the rows that the account cannot read
         self.ids = 0
         self._lock = threading.RLock()
         for table in (*CMDB, "cmn_location", "sys_user", "sys_user_group"):
@@ -176,10 +177,16 @@ class FakeInstance:
 
     def _read(self, table: str, params: dict[str, str]) -> requests.Response:
         rows = [row for _, row in sorted(self.rows(table).items())]
+        if table == "cmdb_rel_ci":
+            classes = {sys_id: row["sys_class_name"] for sys_id, row in self.rows("cmdb_ci").items()}
+            rows = [
+                {**row, **{f"{side}.sys_class_name": classes.get(row[side], "") for side in ("parent", "child")}}
+                for row in rows
+            ]
         for condition in params["sysparm_query"].split("^"):
             if condition.startswith("ORDERBY"):
                 continue
-            match = re.fullmatch(r"([a-z_.]+)(ISNOTEMPTY|IN|=|>)(.*)", condition)
+            match = re.fullmatch(r"([a-z_.]+)(ISNOTEMPTY|INSTANCEOF|STARTSWITH|IN|=|>)(.*)", condition)
             assert match, condition
             name, operator, value = match.groups()
             rows = [
@@ -188,13 +195,19 @@ class FakeInstance:
                 if {
                     "=": row.get(name) == value,
                     ">": row.get(name, "") > value,
+                    "INSTANCEOF": value in _lineage(row.get(name, "")),
+                    "STARTSWITH": row.get(name, "").startswith(value),
                     "IN": row.get(name) in value.split(","),
                     "ISNOTEMPTY": bool(row.get(name)),
                 }[operator]
             ]
         limit = int(params["sysparm_limit"])
         wanted = params["sysparm_fields"].split(",")
-        page = [{name: row[name] for name in wanted if name in row} for row in rows[:limit]]
+        page = [
+            {name: row[name] for name in wanted if name in row}
+            for row in rows[:limit]
+            if row["sys_id"] not in self.hidden
+        ]
         response = respond(200, {"result": page})
         response.headers["X-Total-Count"] = str(len(rows))
         if len(rows) > limit:
