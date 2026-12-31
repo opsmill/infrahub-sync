@@ -40,6 +40,10 @@ when a sync does something that you did not expect, because the limits of a sync
 | NetBox, a source | 4.6.10, with Infrahub 1.10.6 | A manual run of the steps in [Run your first sync](../../get-started/first-sync.mdx). |
 | Nautobot, a source | 2.4.41, with the adapter setting `depth: 1` | A manual run. No automated test connects to a Nautobot server. |
 
+Infrahub Sync can also write to the next Infrahub release, 1.13, which is not released. The nightly
+end-to-end suite does not run that version. See
+[Infrahub versions](../../integrations/infrahub.mdx#infrahub-versions).
+
 Other versions are not tested, and they are not excluded. See the
 [Nautobot adapter](../../integrations/nautobot.mdx#settings) for `depth: 1`.
 {/* TODO: the Infrahub version 1.10.6 of the earlier NetBox run differs from 1.12.5, which the code pins. The maintainers of Infrahub Sync can say whether to repeat the manual runs on 1.12.5, and which destinations and versions will be tested when Infrahub Sync writes to systems other than Infrahub. */}
