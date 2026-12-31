@@ -4,7 +4,7 @@ contracts/branch-review.md and research R15 of spec 021. The fake records the Gr
 and the branch of every request, so the tests also check where each request is sent: the branch
 requests go to `main`, because a request to a branch that does not exist answers 404 in Infrahub
 (`graphql/app.py:133-138`), and the requests about a proposed change go to the client's default
-branch, the run's branch.
+branch, the run's branch. The fake refuses each document that a server of its version refuses.
 """
 
 from __future__ import annotations
@@ -14,7 +14,9 @@ import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 
+import httpx
 import pytest
+from graphql import graphql_sync, parse, validate
 from infrahub_sdk.exceptions import (
     AuthenticationError,
     GraphQLError,
@@ -45,6 +47,7 @@ from infrahub_sync.service.branch_review import (
     read_proposed_change,
 )
 from infrahub_sync.service.failure_cause import failure_class, failure_record, operator_cause
+from tests.helpers.infrahub_graphql import InfrahubVersion, infrahub_graphql_schema
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -58,6 +61,26 @@ INFRAHUB_TEXT = "infrahub-said-this-7f3a"
 TOKEN = "token-must-not-leak-91c2"  # noqa: S105
 
 _OPERATION = re.compile(r"^\s*(?:query|mutation)\s+(\w+)")
+INFRAHUB_VERSIONS: tuple[InfrahubVersion, ...] = ("1.12", "1.13")
+# The documents that only one version accepts; both versions accept every other document of the module.
+ONE_VERSION_DOCUMENTS: dict[str, InfrahubVersion] = {
+    "_CHANGE_COMMENT_CREATE": "1.12",
+    "_CHANGE_COMMENT_CREATE_WITH_OBJECT": "1.13",
+}
+
+
+def refused_document(query: str, version: InfrahubVersion) -> GraphQLError | None:
+    """The SDK error of a server of `version` that refuses the document, or `None` when it accepts it."""
+    errors = validate(infrahub_graphql_schema(version), parse(query))
+    return GraphQLError(errors=[{"message": error.message} for error in errors], query=query) if errors else None
+
+
+def server_answer(query: str, version: InfrahubVersion) -> dict[str, Any]:
+    """What a server of `version` answers to a query of its own GraphQL schema."""
+    result = graphql_sync(infrahub_graphql_schema(version), query)
+    assert result.errors is None
+    assert result.data is not None
+    return result.data
 
 
 @dataclass
@@ -71,9 +94,14 @@ class Call:
 
 @dataclass
 class FakeInfrahub:
-    """A fake `InfrahubClientSync` that answers `execute_graphql` from one handler per operation."""
+    """A fake `InfrahubClientSync` that answers `execute_graphql` from one handler per operation.
+
+    It answers the question about the form of a relationship as a server of `version`, unless a
+    handler does.
+    """
 
     default_branch: str = RUN_BRANCH
+    version: InfrahubVersion = "1.12"
     handlers: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = field(default_factory=dict)
     calls: list[Call] = field(default_factory=list)
 
@@ -88,6 +116,11 @@ class FakeInfrahub:
         assert match is not None, query
         operation = match.group(1)
         self.calls.append(Call(operation, branch_name or self.default_branch, dict(variables or {})))
+        refused = refused_document(query, self.version)
+        if refused is not None:
+            raise refused
+        if operation == "RELATIONSHIP_INPUT" and operation not in self.handlers:
+            return server_answer(query, self.version)
         return self.handlers[operation](dict(variables or {}))
 
     def operations(self) -> list[str]:
@@ -537,13 +570,15 @@ def test_a_create_whose_branch_list_is_out_of_shape_maps_to_the_create_class() -
 # --- Close a proposed change -----------------------------------------------------------------
 
 
-def test_close_open_proposed_change_comments_then_closes() -> None:
+@pytest.mark.parametrize("version", INFRAHUB_VERSIONS)
+def test_close_open_proposed_change_comments_then_closes(version: InfrahubVersion) -> None:
     client = FakeInfrahub(
+        version=version,
         handlers={
             "SyncProposedChangeRead": _proposed_change("open"),
             "SyncChangeCommentCreate": _ok("CoreChangeCommentCreate"),
             "SyncProposedChangeClose": _ok("CoreProposedChangeUpdate"),
-        }
+        },
     )
 
     result = close_proposed_change(_sdk(client), PROPOSED_CHANGE_ID, "Replaced by pc-2 (run r-2)")
@@ -553,6 +588,7 @@ def test_close_open_proposed_change_comments_then_closes() -> None:
     assert not result.left_in_place
     assert [(call.operation, call.variables) for call in client.calls] == [
         ("SyncProposedChangeRead", {"id": PROPOSED_CHANGE_ID}),
+        ("RELATIONSHIP_INPUT", {}),
         ("SyncChangeCommentCreate", {"text": "Replaced by pc-2 (run r-2)", "change": PROPOSED_CHANGE_ID}),
         ("SyncProposedChangeClose", {"id": PROPOSED_CHANGE_ID}),
     ]
@@ -581,6 +617,42 @@ def test_close_acts_only_on_an_open_proposed_change(
     assert result.done is done
     assert result.left_in_place is left_in_place
     assert client.operations() == ["SyncProposedChangeRead"]
+
+
+@pytest.mark.parametrize(
+    ("handler", "expected"),
+    [
+        (_raise(_graphql_error()), "proposed_change_close_failed"),
+        (_raise(ServerNotReachableError(address=f"http://x?{TOKEN}")), "system_unreachable"),
+        (_raise(httpx.DecodingError(INFRAHUB_TEXT)), "proposed_change_close_failed"),
+        (lambda _v: {"relationship_input": None}, "proposed_change_close_failed"),
+        (
+            lambda _v: {
+                "relationship_input": {"inputFields": [{"name": "members", "type": {"kind": "SCALAR", "ofType": None}}]}
+            },
+            "proposed_change_close_failed",
+        ),
+    ],
+    ids=["refused", "unreachable", "http-error", "type-missing", "other-form"],
+)
+def test_close_without_the_form_of_a_relationship_writes_nothing(
+    handler: Callable[[dict[str, Any]], dict[str, Any]], expected: str
+) -> None:
+    client = FakeInfrahub(
+        handlers={
+            "SyncProposedChangeRead": _proposed_change("open"),
+            "RELATIONSHIP_INPUT": handler,
+            "SyncChangeCommentCreate": _ok("CoreChangeCommentCreate"),
+            "SyncProposedChangeClose": _ok("CoreProposedChangeUpdate"),
+        }
+    )
+
+    with pytest.raises(ProposedChangeCloseFailedError) as caught:
+        close_proposed_change(_sdk(client), PROPOSED_CHANGE_ID, "Replaced by pc-2 (run r-2)")
+
+    assert client.operations() == ["SyncProposedChangeRead", "RELATIONSHIP_INPUT"]
+    assert failure_class(caught.value, declarations=PACKAGED_DECLARATIONS) == expected
+    _assert_no_infrahub_text(caught.value)
 
 
 @pytest.mark.parametrize("failing", ["SyncProposedChangeRead", "SyncChangeCommentCreate", "SyncProposedChangeClose"])
@@ -615,6 +687,26 @@ def test_close_answered_without_ok_maps_to_its_class(operation: str, key: str) -
 
     with pytest.raises(ProposedChangeCloseFailedError):
         close_proposed_change(_sdk(client), PROPOSED_CHANGE_ID, "Replaced by pc-2 (run r-2)")
+
+
+# --- The documents on each version of Infrahub -----------------------------------------------
+
+
+def _documents() -> dict[str, str]:
+    """Each GraphQL document of the module, by the name of its constant."""
+    return {
+        name: value
+        for name, value in vars(branch_review).items()
+        if isinstance(value, str) and _OPERATION.match(value) is not None
+    }
+
+
+@pytest.mark.parametrize("version", INFRAHUB_VERSIONS)
+@pytest.mark.parametrize("name", sorted(_documents()))
+def test_each_infrahub_version_accepts_the_documents_that_it_receives(name: str, version: InfrahubVersion) -> None:
+    refused = refused_document(_documents()[name], version)
+
+    assert (refused is None) is (ONE_VERSION_DOCUMENTS.get(name, version) == version), refused
 
 
 # --- Transport failures win over the operation's class ---------------------------------------

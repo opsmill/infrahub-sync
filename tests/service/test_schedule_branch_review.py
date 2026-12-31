@@ -51,11 +51,14 @@ from tests.service.schedule_fixtures import (
     schedule_api,
     sync_configuration,
 )
+from tests.service.test_branch_review_operations import INFRAHUB_VERSIONS, refused_document, server_answer
 from tests.service.test_managed_write_guard import SCHEMA_FINGERPRINT, _FakeGuardSession
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
+
+    from tests.helpers.infrahub_graphql import InfrahubVersion
 
 # NetBox is only the example source here; the loading step is not under test (tests/conftest.py).
 pytestmark = pytest.mark.usefixtures("netbox_runs_without_adapter_row")
@@ -345,10 +348,12 @@ class FakeInfrahub:  # pylint: disable=too-many-instance-attributes
     """A fake Infrahub client that keeps branches and proposed changes, and the plan and write doubles.
 
     ``events`` is one list for the guard, the Infrahub requests, the plan and the write, so a
-    test reads the order of the steps from it. ``fail`` makes one GraphQL operation raise.
+    test reads the order of the steps from it. ``fail`` makes one GraphQL operation raise. It
+    refuses each document that a server of ``version`` refuses.
     """
 
     projection: Any
+    version: InfrahubVersion = "1.12"
     events: list[str] = field(default_factory=list)
     branches: set[str] = field(default_factory=lambda: {"main"})
     default_branch: str = "main"
@@ -371,6 +376,11 @@ class FakeInfrahub:  # pylint: disable=too-many-instance-attributes
         self.requests.append((operation, branch_name))
         if operation in self.fail:
             raise self.fail[operation]
+        refused = refused_document(query, self.version)
+        if refused is not None:
+            raise refused
+        if operation == "RELATIONSHIP_INPUT":
+            return server_answer(query, self.version)
         handler: Callable[[dict[str, Any]], dict[str, Any]] = getattr(self, f"_{operation}")
         return handler(dict(variables or {}))
 
@@ -665,10 +675,12 @@ def test_a_plan_that_leaves_out_records_still_writes_the_others_and_says_so(
     assert f"infrahub-sync runs plan {run.run_id} --left-out" in change.description
 
 
+@pytest.mark.parametrize("version", INFRAHUB_VERSIONS)
 def test_an_earlier_unapproved_proposed_change_is_closed_with_a_comment_and_its_branch_deleted(
-    monkeypatch: pytest.MonkeyPatch, api: ScheduleApi, infrahub: FakeInfrahub
+    monkeypatch: pytest.MonkeyPatch, api: ScheduleApi, infrahub: FakeInfrahub, version: InfrahubVersion
 ) -> None:
     """Scenario 4 and rule 7: the close, with the link to the new one, comes before the delete."""
+    infrahub.version = version
     first, second = _two_starts(monkeypatch, api)
 
     old, new = infrahub.proposed_changes["pc-1"], infrahub.proposed_changes["pc-2"]

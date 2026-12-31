@@ -131,3 +131,133 @@ input RelationshipNodesInput {
   name: String
   nodes: [RelatedNodeInput]
 }
+
+# The branch and proposed change requests of a scheduled run with branch review.
+
+extend type Query {
+  Branch(ids: [ID], name: String): [Branch!]!
+  CoreProposedChange(ids: [ID]): PaginatedCoreProposedChange!
+}
+
+extend type Mutation {
+  BranchCreate(background_execution: Boolean, data: BranchCreateInput!, wait_until_completion: Boolean): BranchMutation
+  BranchDelete(data: BranchDeleteInput!, wait_until_completion: Boolean): BranchMutation
+  CoreChangeCommentCreate(data: CoreChangeCommentCreateInput!): NodeMutation
+  CoreProposedChangeCreate(data: CoreProposedChangeCreateInput!): NodeMutation
+  CoreProposedChangeUpdate(data: CoreProposedChangeUpdateInput!): NodeMutation
+}
+
+type Branch {
+  id: String!
+  is_default: Boolean
+  name: String!
+}
+
+type BranchMutation {
+  ok: Boolean
+}
+
+type PaginatedCoreProposedChange {
+  edges: [EdgedCoreProposedChange!]!
+}
+
+type EdgedCoreProposedChange {
+  node: CoreProposedChange
+}
+
+type CoreProposedChange {
+  approved_by: NestedPaginatedCoreGenericAccount!
+  id: String!
+  state: TextAttribute
+}
+
+type NestedPaginatedCoreGenericAccount {
+  edges: [NestedEdgedCoreGenericAccount!]
+}
+
+type NestedEdgedCoreGenericAccount {
+  node: CoreGenericAccount
+}
+
+type CoreGenericAccount {
+  id: String
+}
+
+type TextAttribute {
+  value: String
+}
+
+input BranchCreateInput {
+  description: String
+  id: String
+  name: String!
+  sync_with_git: Boolean
+}
+
+input BranchDeleteInput {
+  delete_from_git: Boolean = false
+  name: String
+}
+
+input CoreChangeCommentCreateInput {
+  change: RelationshipOneInput
+  id: String
+  member_of_groups: RelationshipManyInput
+  node_metadata: NodeMetadataInput
+  subscriber_of_groups: RelationshipManyInput
+  text: TextAttributeCreate
+}
+
+input CoreProposedChangeCreateInput {
+  comments: RelationshipManyInput
+  description: TextAttributeCreate
+  destination_branch: TextAttributeCreate
+  id: String
+  is_draft: CheckboxAttributeCreate
+  member_of_groups: RelationshipManyInput
+  name: TextAttributeCreate
+  node_metadata: NodeMetadataInput
+  reviewers: RelationshipManyInput
+  source_branch: TextAttributeCreate
+  state: TextAttributeCreate
+  subscriber_of_groups: RelationshipManyInput
+  threads: RelationshipManyInput
+  validations: RelationshipManyInput
+}
+
+input CoreProposedChangeUpdateInput {
+  comments: RelationshipManyInput
+  description: TextAttributeUpdate
+  destination_branch: TextAttributeUpdate
+  hfid: [String]
+  id: String
+  is_draft: CheckboxAttributeUpdate
+  member_of_groups: RelationshipManyInput
+  name: TextAttributeUpdate
+  node_metadata: NodeMetadataInput
+  reviewers: RelationshipManyInput
+  source_branch: TextAttributeUpdate
+  state: TextAttributeUpdate
+  subscriber_of_groups: RelationshipManyInput
+  threads: RelationshipManyInput
+  validations: RelationshipManyInput
+}
+
+input CheckboxAttributeCreate {
+  is_protected: Boolean
+  owner: String
+  owners: [MetadataNodeInput!]
+  source: String
+  sources: [MetadataNodeInput!]
+  value: Boolean
+}
+
+input CheckboxAttributeUpdate {
+  is_default: Boolean
+  is_protected: Boolean
+  owner: String
+  owners: [MetadataNodeInput!]
+  source: String
+  sources: [MetadataNodeInput!]
+  value: Boolean
+}
