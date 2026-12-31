@@ -363,7 +363,7 @@ ServiceNow can delete other records with a record, such as the interfaces of a d
 
 ### Time that a sync takes
 
-A sync reads every record of the mapped tables in ServiceNow, also those that Infrahub does not have, and compares them. When the table of a mapping holds many other records, set `query` to read fewer.
+A sync reads every record of the mapped tables in ServiceNow, also those that Infrahub does not have, and compares them. When the table of a mapping holds many other records, set `query` to read fewer. On the test instance, a `diff` of 350 nodes took 5 s with a `query` on devices and interfaces, while the table of the interfaces held 30,000 records.
 
 These times were measured on the test instance with 4 requests at a time and 100 records in each:
 
