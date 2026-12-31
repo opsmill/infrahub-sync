@@ -251,6 +251,11 @@ When syncing data into Infrahub, the adapter tracks the source and owner of each
 
 Source and owner lineage is applied to newly created relationship edges and to relationship peers newly linked by an update. Rerunning a sync does not backfill lineage onto unchanged, pre-existing relationship edges.
 
+On Infrahub 1.13, an owner belongs to an attribute or to a whole relationship, not to one of its peers:
+
+- When a sync creates a node with a relationship, or an update sets the peer of a one-to-one relationship, the owner is set on that relationship.
+- When an update adds a peer to a one-to-many relationship, the added peer gets the source, and the owners of the relationship do not change. A one-to-many relationship that a sync created without peers has no owner of its own, and an update that adds a peer to it does not set one.
+
 ### Default behavior
 
 By default, the adapter looks for a `CoreAccount` with a name matching the source adapter name. This account is used as both the source and owner for all synced attributes.

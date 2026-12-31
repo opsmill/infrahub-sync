@@ -183,6 +183,8 @@ def _adapter(server: FakeInfrahub, batch_size: int = 2, concurrency: int = 2) ->
     adapter.source_node = None
     adapter.owner_node = None
     adapter.continue_on_error = False
+    # The answer of Infrahub 1.12 to the question about its relationship form, which the server does not know.
+    adapter._relationship_objects = False
     adapter.write_batch_size = batch_size
     adapter.write_concurrency = concurrency
     adapter.InfraSite = InfraSite  # ty: ignore[missing-attribute]
