@@ -644,8 +644,9 @@ class InfrahubLineageSettingsError(ValueError):
 
     Registration refuses the same settings, so a run raises this only for a configuration version
     that was registered before the rule it breaks. It is raised when the destination adapter is
-    built, before any read of the source system and any write. The message lists one refusal for
-    each setting and names the setting.
+    built, before any read of the source system and before any node is written. A scheduled run with
+    branch review has created its branch by then. The message lists one refusal for each setting and
+    names the setting.
     """
 
     wrote = False

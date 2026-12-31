@@ -1543,7 +1543,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
 
         The last read asks the destination in which form it takes relationships
         (`takes_relationship_objects`). When it fails, the plan or the apply is refused before any
-        write.
+        node is written.
 
         The server version is read by `resolve_metadata_read`, not here (the order is stated
         at `Potenda.load_both_sides`); this call resets `metadata_read` to false.

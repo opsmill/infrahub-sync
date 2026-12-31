@@ -144,7 +144,7 @@ def test_the_cause_and_next_action_are_capped(reason: str) -> None:
 
 
 def test_a_close_that_cannot_read_the_relationship_form_stays_a_failed_close() -> None:
-    """The run has written by then, so its failure is not the one of a stage that wrote nothing."""
+    """The run has written by then, so its failure is not the one of a stage that wrote no node."""
     failure = ProposedChangeCloseFailedError()
     failure.__cause__ = RelationshipInputUnreadableError()
 

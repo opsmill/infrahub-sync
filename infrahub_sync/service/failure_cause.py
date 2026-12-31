@@ -117,7 +117,7 @@ FAILURE_RECORD_KEYS = (
 )
 
 
-_NOTHING_WRITTEN = "This stage stopped before it wrote anything to the destination."
+_NO_NODE_WRITTEN = "This stage stopped before it wrote any node to the destination."
 
 
 def _recordable(text: str, secrets: Sequence[str]) -> str:
@@ -153,8 +153,9 @@ def operator_cause(
       template per reason, filled with the branch or the destination adapter name and, for a
       refused token or a missing permission, the cause the accessor states.
     - An unreadable answer about the form of a relationship (`RelationshipInputUnreadableError`)
-      records its `message` and `next_action` the same way. A stage asks before its first write,
-      so the cause also says that the stage wrote nothing.
+      records its `message` and `next_action` the same way. A stage asks before it writes a
+      node, so the cause also says that it wrote none. A scheduled run with branch review has created
+      its branch by then.
     - Otherwise, the first link that carries a non-empty `next_action` this repository writes
       (a `PlanArtifactError`) records that
       `next_action`, and never its message.
@@ -185,7 +186,7 @@ def operator_cause(
             }
         if isinstance(link, RelationshipInputUnreadableError):
             return {
-                "cause": _recordable(f"{link.message} {_NOTHING_WRITTEN}", secrets),
+                "cause": _recordable(f"{link.message} {_NO_NODE_WRITTEN}", secrets),
                 "next_action": _recordable(link.next_action, secrets),
             }
     recorded: dict[str, Any] = {}

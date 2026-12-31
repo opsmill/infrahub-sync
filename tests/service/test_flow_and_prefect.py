@@ -1777,7 +1777,7 @@ def test_a_plan_records_a_missing_named_node_with_its_cause_and_next_action(
 def test_a_stage_records_an_unreadable_relationship_form_with_its_cause_and_next_action(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, stage: str
 ) -> None:
-    """The cause says that the stage wrote nothing, and the next action names what to check."""
+    """The cause says that the stage wrote no node, and the next action names what to check."""
     from infrahub_sync.infrahub_relationship_input import RelationshipInputUnreadableError
 
     refusal = RelationshipInputUnreadableError()
@@ -1794,7 +1794,7 @@ def test_a_stage_records_an_unreadable_relationship_form_with_its_cause_and_next
         "Infrahub did not say in which form it takes the peers of a relationship: its GraphQL schema has no field "
         "`members` in the type `CoreStandardGroupCreateInput`, or the field is neither a list nor an input object. "
         "Infrahub Sync cannot write relationships without this answer. "
-        "This stage stopped before it wrote anything to the destination."
+        "This stage stopped before it wrote any node to the destination."
     )
     assert evidence["next_action"] == (
         "Check that the destination `url` points to an Infrahub server of a version that Infrahub Sync supports, "
