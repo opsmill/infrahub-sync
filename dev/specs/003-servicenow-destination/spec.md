@@ -67,6 +67,7 @@ run against `tests/adapters/servicenow_instance.py`, a ServiceNow in memory that
 | FR-019 | Delete a new record that `query` leaves out, and report it | The next sync would create it again | `test_a_record_that_the_query_leaves_out_is_not_created_again_and_again` |
 | FR-020 | Never replace the ID of another system in `id_field` | User story 3 | `test_the_id_of_another_system_is_not_replaced` |
 | FR-021 | With `--parallel`, check every tier before the first write, and report failures and remove records after the last | The engine compares and writes one tier at a time | `test_a_sync_in_tiers_finds_the_problems_of_every_tier_before_any_write`, `test_a_sync_in_tiers_writes_the_later_tiers_after_a_failure` |
+| FR-022 | Give a moved configuration item its new owner, and remove the relationship to the former one | Live run: ServiceNow kept the relationship to each former device | `test_a_port_that_moves_to_another_device_leaves_the_first_one` |
 
 ## Decisions
 

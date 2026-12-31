@@ -9,7 +9,7 @@ ServiceNow can be the source or the destination of a sync project:
 - As a source, the adapter only reads. It sends GET requests to the [Table API](https://www.servicenow.com/docs/r/zurich/api-reference/rest-apis/c_TableAPI.html) and never changes the records in ServiceNow.
 - As a destination, it creates and updates the records of the tables and fields that you map, see [Write to ServiceNow](#write-to-servicenow).
 
-Use one sync project for each direction, and map a field in only one of them, so that one system decides its value.
+Use one sync project for each direction, and map a field in only one of them, so that one system decides its value. For example, Infrahub decides the status of a device, and ServiceNow decides its description. The identifiers are in both projects.
 
 ## Authentication and permissions
 
@@ -299,7 +299,7 @@ resources:
     owner: {field: interface.device}
 ```
 
-The owner of an IP address is the device, not the interface, so `field` goes from the address to the interface to the device. The sync also creates the CI relationship `Owns::Owned by` between the two. For a class that needs another relationship, set `relation`, and `side` for the side that the owner takes: `parent` or `child`.
+The owner of an IP address is the device, not the interface, so `field` goes from the address to the interface to the device. The sync also creates the CI relationship `Owns::Owned by` between the two. When an address moves to an interface of another device, the sync creates the relationship to this device and removes the one to the former device. For a class that needs another relationship, set `relation`, and `side` for the side that the owner takes: `parent` or `child`.
 
 ### Convert values
 
@@ -351,6 +351,20 @@ resources:
 - When more than `limit` records would be retired or deleted, the sync stops before it writes. The default is 100.
 
 ServiceNow can delete other records with a record, such as the interfaces of a deleted device. View the diff before each sync when you use `delete`.
+
+### Time that a sync takes
+
+A sync reads every record of the mapped tables in ServiceNow, also those that Infrahub does not have, and compares them. When the table of a mapping holds many other records, set `query` to read fewer.
+
+These times were measured on the test instance with 4 requests at a time and 100 records in each:
+
+| Run | Time |
+| --- | --- |
+| First sync of PLACEHOLDER | PLACEHOLDER |
+| Next sync without a difference | PLACEHOLDER |
+| Sync of the new status of 1,000 devices | PLACEHOLDER |
+
+Your instance can be slower or faster. Change `write_concurrency` and `write_batch_size` in small steps, and ask your ServiceNow administrator which load the instance accepts.
 
 ### Settings for writing
 

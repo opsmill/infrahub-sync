@@ -1,0 +1,1 @@
+ServiceNow can now be the destination of a sync project. Infrahub nodes, such as devices and their status, interfaces, IP addresses and services, create and update records in the ServiceNow CMDB and in other ServiceNow tables. Records whose node was deleted stay, unless the configuration asks to retire or delete them.
