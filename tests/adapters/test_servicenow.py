@@ -346,13 +346,12 @@ def test_a_wrong_config_is_refused_before_the_first_request(
         make_source(models, config)
 
 
-def test_the_adapter_is_a_source_only(models: ModuleType) -> None:
-    config = SyncConfig.model_validate(example())
-    with pytest.raises(ValueError, match="only be used as a source"):
-        ServicenowAdapter(target="destination", adapter=config.source, config=config)
+def test_a_source_never_writes(models: ModuleType) -> None:
+    source = make_source(models)
     company = models.ServicenowCompany(sys_id="1", name="a")
-    for write in (lambda: company.update({}), company.delete, lambda: company.create(Adapter(), {}, {})):
-        with pytest.raises(NotImplementedError, match="only be used as a source"):
+    company.adapter = source
+    for write in (lambda: company.update({}), company.delete, lambda: company.create(source, {"sys_id": "1"}, {})):
+        with pytest.raises(NotImplementedError, match="does not write"):
             write()
 
 

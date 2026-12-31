@@ -44,7 +44,15 @@ if TYPE_CHECKING:
 logger = structlog.get_logger(__name__)
 
 SHOWN_PROBLEMS = 20
-ID_PREFIX = "infrahub:"  # tells an Infrahub id from the value of another integration in the same field
+
+
+def infrahub_id(kind: str, node_id: str) -> str:
+    """Return what `id_field` holds.
+
+    The prefix tells it from the value of another integration in the same field, and the kind from
+    the records of other kinds in the same table.
+    """
+    return f"infrahub:{kind}:{node_id}"
 
 
 class ServicenowWriteError(ServicenowError):
@@ -273,6 +281,7 @@ class ServicenowDestination:
                 if change.sys_id:
                     self._compare(change)
             self._find_gone(plan, problems)
+        self._find_twins(problems)
         if problems:
             self._raise(ServicenowError, f"{len(problems)} problems, and nothing was written", problems)
 
@@ -321,7 +330,7 @@ class ServicenowDestination:
                         f"{plan.kind} {unique_id}: the node has no id for the field {plan.options.id_field}"
                     )
                     continue
-                cells[plan.options.id_field] = f"{ID_PREFIX}{native_id}"
+                cells[plan.options.id_field] = infrahub_id(plan.kind, native_id)
             numeric = frozenset(
                 column.name
                 for column in plan.columns
@@ -415,26 +424,33 @@ class ServicenowDestination:
     def _match(self, plan: KindPlan, changes: list[Change], problems: list[str]) -> None:
         """Find the row of each node: by the Infrahub id that it holds, then by the identifiers."""
         id_field = plan.options.id_field
-        taken: dict[str, PeerRef] = {}
 
         def take(change: Change, sys_id: str) -> None:
-            other = taken.setdefault(sys_id, change.ref)
-            if other is not change.ref:
+            other = self.refs.setdefault(sys_id, change.ref)
+            if other != change.ref:
                 problems.append(
-                    f"{plan.kind} {change.ref.unique_id} and {other.unique_id} are both the record {sys_id}. Add an"
+                    f"{plan.kind} {change.ref.unique_id} and {other.kind} {other.unique_id} are both the record {sys_id}. Add an"
                     " identifier that tells them apart"
                 )
                 return
             change.sys_id = sys_id
             self.sys_ids[change.ref] = sys_id
-            self.refs[sys_id] = change.ref
+            self.writer.claimed[sys_id] = f"{plan.kind} {change.ref.unique_id}"
 
         by_id: dict[str, list[str]] = defaultdict(list)
         if id_field:
             for sys_id, row in plan.rows.items():
-                if str(row.get(id_field) or "").startswith(ID_PREFIX):
-                    by_id[row[id_field]].append(sys_id)
-        current = {str(change.cells[id_field]) for change in changes} if id_field else set()
+                by_id[str(row.get(id_field) or "")].append(sys_id)
+        own, live = (
+            infrahub_id(plan.kind, ""),
+            {str(change.cells[id_field]) for change in changes} if id_field else set(),
+        )
+
+        def held_by_another(row: dict[str, Any]) -> bool:
+            """Return whether a row holds the id of another node, so it is not a record without a node."""
+            holds = str(row.get(id_field) or "") if id_field else ""
+            return holds in live or (holds.startswith("infrahub:") and not holds.startswith(own))
+
         waiting: list[Change] = []
         for change in changes:
             held = by_id.get(str(change.cells[id_field]), []) if id_field else []
@@ -450,7 +466,7 @@ class ServicenowDestination:
         names = [column.name for column in plan.identity]
         index: dict[tuple[str, ...], list[str]] = defaultdict(list)
         for sys_id, row in plan.rows.items():
-            if sys_id in taken or (id_field and row.get(id_field) in current):
+            if sys_id in self.refs or held_by_another(row):
                 continue
             key = tuple(sys_id if name == "sys_id" else str(row.get(name) or "") for name in names)
             index[key].append(sys_id)
@@ -476,8 +492,36 @@ class ServicenowDestination:
             if len(later) == len(waiting):
                 break  # a peer that has no record yet: the record of this node does not exist either
             waiting = later
-        for sys_id, ref in taken.items():
-            self.writer.claimed[sys_id] = f"{ref.kind} {ref.unique_id}"
+
+    def _find_twins(self, problems: list[str]) -> None:
+        """Find nodes that the next sync could not tell apart, because their records look the same.
+
+        They can be of several kinds that share a table, such as a country and a city, or of one
+        kind, when an expression leaves out what tells them apart. `id_field` tells them apart.
+        """
+        shared: dict[tuple[str, str], list[Change]] = defaultdict(list)
+        for change in self.changes.values():
+            if not change.plan.options.id_field:
+                shared[change.plan.table, change.plan.options.query].append(change)
+        for changes in shared.values():
+            for plan in {id(change.plan): change.plan for change in changes}.values():
+                names = [column.name for column in plan.identity]
+                if "sys_id" in names:
+                    continue
+                seen: dict[tuple[Any, ...], Change] = {}
+                twins: list[tuple[Change, Change]] = []
+                for change in changes:
+                    cells = [change.cells.get(name, "") for name in names]
+                    key = tuple(tuple(cell) if isinstance(cell, list) else cell for cell in cells)
+                    other = seen.setdefault(key, change)
+                    if other is not change and plan in {other.plan, change.plan}:
+                        twins.append((other, change))
+                problems.extend(
+                    f"{one.ref.kind} {one.ref.unique_id} and {two.ref.kind} {two.ref.unique_id} would have the same"
+                    f" {', '.join(names)} in {plan.table}, so the next sync could not tell them apart. Set `id_field`, add"
+                    " an identifier, or set a different `query` for each kind"
+                    for one, two in twins
+                )
 
     def _identity(self, change: Change) -> tuple[str, ...] | None:
         parts: list[str] = []
@@ -554,7 +598,7 @@ class ServicenowDestination:
             sys_id
             for sys_id, row in plan.rows.items()
             if sys_id not in self.refs
-            and str(row.get(plan.options.id_field) or "").startswith(ID_PREFIX)
+            and str(row.get(plan.options.id_field) or "").startswith(infrahub_id(plan.kind, ""))
             and not (options.set and all(str(row.get(name) or "") == value for name, value in options.set.items()))
         ]
         if len(gone) > options.limit:

@@ -1,0 +1,688 @@
+"""ServiceNow as the destination: Infrahub nodes written to an in-memory ServiceNow."""
+
+from __future__ import annotations
+
+import copy
+from typing import TYPE_CHECKING, Any
+
+import pytest
+import requests
+from diffsync import Adapter, DiffSyncModel
+from diffsync.enum import DiffSyncFlags
+
+from infrahub_sync import DiffSyncModelMixin, SyncConfig
+from infrahub_sync.adapters import servicenow_client, servicenow_writer
+from infrahub_sync.adapters.servicenow import ServicenowAdapter, ServicenowModel
+from infrahub_sync.adapters.servicenow_client import ServicenowError
+from infrahub_sync.adapters.servicenow_destination import (
+    ServicenowWriteError,
+    ip_address,
+    netmask,
+    prefix_length,
+    servicenow_datetime,
+)
+
+from .servicenow_fakes import CREDENTIALS, URL
+from .servicenow_instance import FakeInstance, respond
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from diffsync.diff import Diff
+
+    from infrahub_sync.adapters.servicenow_writer import RecordWrite
+
+FLAGS = DiffSyncFlags.SKIP_UNMATCHED_DST  # what a sync project uses when it sets no flag
+SITE, DEVICE, PORT, USER, GROUP = "Site", "Device", "Port", "User", "Group"
+CONFIG: dict[str, Any] = {
+    "name": "to-servicenow",
+    "source": {"name": "infrahub"},
+    "destination": {
+        "name": "servicenow",
+        "settings": {
+            "url": URL,
+            "discovery_source": "ServiceNow",
+            "resources": {
+                DEVICE: {"id_field": "correlation_id", "values": {"status": {"active": 1, "maintenance": 3}}},
+                PORT: {"owner": {"field": "device"}},
+                GROUP: {"links": {"members": {"table": "sys_user_grmember", "match": "group", "value": "user"}}},
+            },
+        },
+    },
+    "order": [SITE, DEVICE, PORT, USER, GROUP],
+    "schema_mapping": [
+        {
+            "name": SITE,
+            "mapping": "cmn_location",
+            "identifiers": ["name"],
+            "fields": [
+                {"name": "name", "mapping": "name"},
+                {"name": "latitude", "mapping": "latitude"},
+                {"name": "parent", "mapping": "parent", "reference": SITE},
+            ],
+        },
+        {
+            "name": DEVICE,
+            "mapping": "cmdb_ci_netgear",
+            "identifiers": ["name"],
+            "fields": [
+                {"name": "name", "mapping": "name"},
+                {"name": "status", "mapping": "install_status"},
+                {"name": "description", "mapping": "short_description"},
+                {"name": "serial", "mapping": "serial_number"},
+                {"name": "site", "mapping": "location", "reference": SITE},
+            ],
+        },
+        {
+            "name": PORT,
+            "mapping": "cmdb_ci_network_adapter",
+            "identifiers": ["device", "name"],
+            "fields": [
+                {"name": "name", "mapping": "name"},
+                {"name": "device", "mapping": "cmdb_ci", "reference": DEVICE},
+            ],
+        },
+        {
+            "name": USER,
+            "mapping": "sys_user",
+            "identifiers": ["name"],
+            "fields": [{"name": "name", "mapping": "name"}, {"name": "enabled", "mapping": "active"}],
+        },
+        {
+            "name": GROUP,
+            "mapping": "sys_user_group",
+            "identifiers": ["name"],
+            "fields": [
+                {"name": "name", "mapping": "name"},
+                {"name": "members", "mapping": "members", "reference": USER},
+            ],
+        },
+    ],
+}
+
+
+def _model(base: type, kind: str, identifiers: tuple[str, ...], **fields: Any) -> type[DiffSyncModel]:  # noqa: ANN401
+    return type(
+        kind,
+        (base,),
+        {
+            "__module__": __name__,
+            "__annotations__": dict.fromkeys((*identifiers, *fields, "local_id"), Any),
+            "_modelname": kind,
+            "_identifiers": identifiers,
+            "_attributes": tuple(fields),
+            **fields,
+            "local_id": None,
+        },
+    )
+
+
+def _models(base: type) -> dict[str, type[DiffSyncModel]]:
+    return {
+        SITE: _model(base, SITE, ("name",), latitude=None, parent=None),
+        DEVICE: _model(base, DEVICE, ("name",), status=None, description=None, serial=None, site=None),
+        PORT: _model(base, PORT, ("device", "name")),
+        USER: _model(base, USER, ("name",), enabled=None),
+        GROUP: _model(base, GROUP, ("name",), members=[]),
+    }
+
+
+class _Node(DiffSyncModelMixin, DiffSyncModel):
+    """A node of the source."""
+
+
+NODES, RECORDS = _models(_Node), _models(ServicenowModel)
+
+
+class Lab:
+    """An Infrahub with some nodes, a ServiceNow in memory, and the sync between them."""
+
+    def __init__(self) -> None:
+        self.config = copy.deepcopy(CONFIG)
+        self.instance = FakeInstance()
+        self.source = Adapter()
+        self.source.top_level = list(CONFIG["order"])  # ty: ignore[invalid-attribute-access]
+        self.flags = FLAGS
+
+    def options(self, kind: str) -> dict[str, Any]:
+        return self.config["destination"]["settings"]["resources"].setdefault(kind, {})
+
+    def settings(self) -> dict[str, Any]:
+        return self.config["destination"]["settings"]
+
+    def field(self, kind: str, name: str) -> dict[str, Any]:
+        item = next(item for item in self.config["schema_mapping"] if item["name"] == kind)
+        return next(field for field in item["fields"] if field["name"] == name)
+
+    def node(self, kind: str, **values: Any) -> DiffSyncModel:  # noqa: ANN401
+        item = NODES[kind](**values)
+        item.local_id = item.local_id or f"id-{kind}-{item.get_unique_id()}"
+        self.source.add(item)
+        return item
+
+    def get(self, kind: str, name: str) -> Any:  # noqa: ANN401  # the attributes depend on the kind
+        return self.source.get(kind, name)
+
+    def adapter(self) -> ServicenowAdapter:
+        config = SyncConfig.model_validate(copy.deepcopy(self.config))
+        adapter = type("ServicenowSync", (ServicenowAdapter,), dict(RECORDS))(
+            target="destination", adapter=config.destination, config=config
+        )
+        adapter.top_level = config.compute_order()
+        adapter.client.session = self.instance
+        adapter.load()
+        return adapter
+
+    def diff(self) -> Diff:
+        return self.adapter().diff_from(self.source, flags=self.flags)
+
+    def sync(self) -> ServicenowAdapter:
+        adapter = self.adapter()
+        adapter.sync_from(self.source, diff=adapter.diff_from(self.source, flags=self.flags), flags=self.flags)
+        return adapter
+
+    def small_inventory(self) -> None:
+        self.node(SITE, name="Paris", parent="France", latitude=48.0)
+        self.node(SITE, name="France")
+        self.node(DEVICE, name="sw1", status="active", description="First", serial="S1", site="Paris")
+        self.node(PORT, name="eth0", device="sw1")
+        self.node(PORT, name="eth1", device="sw1")
+        self.node(USER, name="Ana", enabled=True)
+        self.node(USER, name="Ben", enabled=False)
+        self.node(GROUP, name="NOC", members=["Ana", "Ben"])
+
+
+@pytest.fixture(name="lab")
+def _lab(monkeypatch: pytest.MonkeyPatch) -> Lab:
+    for name, value in CREDENTIALS.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(servicenow_client.time, "sleep", lambda _: None)
+    monkeypatch.setattr(servicenow_writer.time, "sleep", lambda _: None)
+    return Lab()
+
+
+def changes(diff: Diff) -> dict[str, dict[str, Any]]:
+    """Return the attributes that a diff changes, for each record that it creates, updates or deletes."""
+    return {
+        f"{kind} {name}": {"action": element.action, **element.get_attrs_diffs().get("+", {})}
+        for kind, elements in diff.children.items()
+        for name, element in elements.items()
+        if element.action
+    }
+
+
+# --- Create, compare, update
+
+
+def test_the_inventory_is_written_with_its_peers_and_a_second_diff_is_empty(lab: Lab) -> None:
+    lab.small_inventory()
+    lab.sync()
+    paris, france = lab.instance.named("cmn_location", "Paris"), lab.instance.named("cmn_location", "France")
+    device = lab.instance.named("cmdb_ci_netgear", "sw1")
+    assert paris["parent"] == france["sys_id"]
+    assert device["location"] == paris["sys_id"]
+    assert device["install_status"] == "1"
+    assert device["correlation_id"] == "infrahub:Device:id-Device-sw1"
+    ports = lab.instance.rows("cmdb_ci_network_adapter").values()
+    assert {(port["name"], port["cmdb_ci"]) for port in ports} == {
+        ("eth0", device["sys_id"]),
+        ("eth1", device["sys_id"]),
+    }
+    assert {parent for parent, _, _ in lab.instance.relations} == {device["sys_id"]}
+    assert len(lab.instance.rows("sys_user_grmember")) == 2
+    assert not changes(lab.diff())
+
+
+def test_a_diff_writes_nothing(lab: Lab) -> None:
+    lab.small_inventory()
+    assert len(changes(lab.diff())) == 8
+    assert not lab.instance.calls
+
+
+def test_a_second_sync_writes_nothing(lab: Lab) -> None:
+    lab.small_inventory()
+    lab.sync()
+    lab.instance.calls.clear()
+    lab.sync()
+    assert not lab.instance.calls
+
+
+def test_the_start_of_a_maintenance_changes_the_status_only(lab: Lab) -> None:
+    lab.small_inventory()
+    lab.sync()
+    lab.get(DEVICE, "sw1").status = "maintenance"
+    assert changes(lab.diff()) == {"Device sw1": {"action": "update", "status": "maintenance"}}
+    lab.instance.calls.clear()
+    lab.sync()
+    [body] = lab.instance.sent("/enhanced")
+    device = lab.instance.named("cmdb_ci_netgear", "sw1")
+    assert body["items"][0]["values"] == {"install_status": "3", "sys_id": device["sys_id"]}
+    assert device["install_status"] == "3"
+
+
+@pytest.mark.parametrize(("name", "value"), [("description", None), ("site", None)])
+def test_a_value_removed_in_infrahub_is_cleared(lab: Lab, name: str, value: None) -> None:
+    lab.small_inventory()
+    lab.sync()
+    setattr(lab.get(DEVICE, "sw1"), name, value)
+    lab.sync()
+    column = {"description": "short_description", "site": "location"}[name]
+    assert not lab.instance.named("cmdb_ci_netgear", "sw1")[column]
+    assert not changes(lab.diff())
+
+
+def test_a_value_changed_in_servicenow_is_set_back(lab: Lab) -> None:
+    lab.small_inventory()
+    lab.sync()
+    lab.instance.named("cmdb_ci_netgear", "sw1")["short_description"] = "by hand"
+    element = lab.diff().children[DEVICE]["sw1"]
+    assert element.get_attrs_diffs() == {"-": {"description": "by hand"}, "+": {"description": "First"}}
+    lab.sync()
+    assert lab.instance.named("cmdb_ci_netgear", "sw1")["short_description"] == "First"
+
+
+def test_fields_that_are_not_mapped_stay_as_they_are(lab: Lab) -> None:
+    sys_id = lab.instance.add("cmdb_ci_ip_switch", name="sw1", short_description="old")
+    lab.instance.tables["cmdb_ci_ip_switch"][sys_id]["asset_tag"] = "A1"
+    lab.node(DEVICE, name="sw1", status="active", description="new")
+    lab.sync()
+    row = lab.instance.named("cmdb_ci_netgear", "sw1")
+    assert (row["sys_id"], row["short_description"], row["asset_tag"]) == (sys_id, "new", "A1")
+
+
+@pytest.mark.parametrize("stored", ["48.0", "48", "48.000"])
+def test_two_forms_of_one_number_are_the_same(lab: Lab, stored: str) -> None:
+    lab.instance.add("cmn_location", name="Paris", latitude=stored)
+    lab.node(SITE, name="Paris", latitude=48.0)
+    assert not changes(lab.diff())
+
+
+def test_two_texts_that_look_like_one_number_are_different(lab: Lab) -> None:
+    lab.instance.add("cmdb_ci_ip_switch", name="sw1", serial_number="7", correlation_id="infrahub:Device:id-Device-sw1")
+    lab.node(DEVICE, name="sw1", serial="007")
+    assert changes(lab.diff()) == {"Device sw1": {"action": "update", "serial": "007"}}
+
+
+# --- Match nodes with records
+
+
+def test_a_renamed_device_stays_the_same_record(lab: Lab) -> None:
+    lab.small_inventory()
+    lab.sync()
+    before = lab.instance.named("cmdb_ci_netgear", "sw1")["sys_id"]
+    device = lab.get(DEVICE, "sw1")
+    lab.source.remove(device)
+    for port in lab.source.get_all(PORT):
+        lab.source.remove(port)
+    lab.node(
+        DEVICE,
+        name="sw1-new",
+        status="active",
+        description="First",
+        serial="S1",
+        site="Paris",
+        local_id=device.local_id,
+    )
+    assert changes(lab.diff()) == {"Device sw1-new": {"action": "update", "name": "sw1-new"}}
+    lab.sync()
+    assert lab.instance.named("cmdb_ci_netgear", "sw1-new")["sys_id"] == before
+    assert len(lab.instance.rows("cmdb_ci_netgear")) == 1
+
+
+def test_two_devices_that_swap_names_keep_their_records(lab: Lab) -> None:
+    lab.node(DEVICE, name="a", serial="A", local_id="1")
+    lab.node(DEVICE, name="b", serial="B", local_id="2")
+    lab.sync()
+    for item in list(lab.source.get_all(DEVICE)):
+        lab.source.remove(item)
+    lab.node(DEVICE, name="b", serial="A", local_id="1")
+    lab.node(DEVICE, name="a", serial="B", local_id="2")
+    lab.sync()
+    rows = lab.instance.rows("cmdb_ci_netgear").values()
+    assert {(row["name"], row["serial_number"]) for row in rows} == {("b", "A"), ("a", "B")}
+    assert not changes(lab.diff())
+
+
+def test_several_records_with_the_identifiers_of_a_node_stop_the_sync_before_any_write(lab: Lab) -> None:
+    for _ in range(2):
+        lab.instance.add("cmn_location", name="Paris")
+    lab.node(SITE, name="Paris", latitude=1.0)
+    with pytest.raises(ServicenowError, match="ServiceNow has 2 records with these identifiers"):
+        lab.sync()
+    assert not lab.instance.calls
+
+
+def test_duplicate_records_that_no_node_matches_do_not_matter(lab: Lab) -> None:
+    for _ in range(2):
+        lab.instance.add("cmn_location", name="Rome")
+    lab.instance.add("cmn_location", name="")
+    lab.node(SITE, name="Paris")
+    lab.sync()
+    assert len(lab.instance.rows("cmn_location")) == 4
+
+
+def test_a_device_that_servicenow_takes_for_another_one_is_refused(lab: Lab) -> None:
+    lab.node(DEVICE, name="sw1", serial="S1", description="First")
+    lab.sync()
+    lab.node(DEVICE, name="sw2", serial="S1", description="Second")
+    with pytest.raises(ServicenowWriteError, match="which is the record of Device sw1, so it was not written"):
+        lab.sync()
+    assert lab.instance.named("cmdb_ci_netgear", "sw1")["short_description"] == "First"
+
+
+def test_kinds_that_share_a_table_need_something_that_tells_their_records_apart(lab: Lab) -> None:
+    lab.node(SITE, name="Paris")
+    lab.config["schema_mapping"][1] = {
+        **lab.config["schema_mapping"][0],
+        "name": DEVICE,
+        "fields": [{"name": "name", "mapping": "name"}],
+    }
+    lab.options(DEVICE).clear()
+    lab.node(DEVICE, name="Paris")
+    with pytest.raises(ServicenowError, match="Site Paris and Device Paris would have the same name in cmn_location"):
+        lab.diff()
+
+
+# --- References
+
+
+def test_nodes_that_refer_to_each_other_are_written_in_two_steps(lab: Lab) -> None:
+    lab.node(SITE, name="a", parent="b")
+    lab.node(SITE, name="b", parent="a")
+    lab.sync()
+    a, b = lab.instance.named("cmn_location", "a"), lab.instance.named("cmn_location", "b")
+    assert (a["parent"], b["parent"]) == (b["sys_id"], a["sys_id"])
+
+
+@pytest.mark.parametrize(("action", "written"), [("drop", True), ("skip", False)])
+def test_a_node_whose_peer_is_not_in_the_sync(lab: Lab, action: str, *, written: bool) -> None:
+    lab.settings()["unresolved_references"] = action
+    lab.node(DEVICE, name="sw1", site="Atlantis")
+    lab.sync()
+    assert len(lab.instance.rows("cmdb_ci_netgear")) == int(written)
+    assert not changes(lab.diff())
+
+
+def test_a_missing_peer_stops_the_sync_before_any_write(lab: Lab) -> None:
+    lab.node(DEVICE, name="sw1", site="Atlantis")
+    with pytest.raises(ServicenowError, match=r"Device sw1: refers to Site 'Atlantis', not part of this sync"):
+        lab.sync()
+    assert not lab.instance.calls
+
+
+def test_links_are_added_and_not_removed_by_default(lab: Lab) -> None:
+    lab.small_inventory()
+    lab.sync()
+    lab.get(GROUP, "NOC").members = ["Ana"]
+    assert not changes(lab.diff())
+    lab.node(USER, name="Cleo")
+    lab.get(GROUP, "NOC").members = ["Cleo"]
+    lab.sync()
+    assert len(lab.instance.rows("sys_user_grmember")) == 3
+
+
+def test_links_are_removed_when_the_config_says_so(lab: Lab) -> None:
+    lab.small_inventory()
+    lab.sync()
+    lab.options(GROUP)["links"]["members"]["remove"] = True
+    lab.get(GROUP, "NOC").members = ["Ana"]
+    assert changes(lab.diff()) == {"Group NOC": {"action": "update", "members": ["Ana"]}}
+    lab.sync()
+    ana = lab.instance.named("sys_user", "Ana")["sys_id"]
+    assert [row["user"] for row in lab.instance.rows("sys_user_grmember").values()] == [ana]
+
+
+# --- Columns
+
+
+def test_columns_are_computed_from_the_node(lab: Lab) -> None:
+    lab.options(DEVICE)["columns"] = {
+        "name": "dc-{{ name }}",
+        "sys_class_name": "{{ 'cmdb_ci_ip_router' if serial else 'cmdb_ci_ip_switch' }}",
+    }
+    lab.node(DEVICE, name="r1", serial="R")
+    lab.node(DEVICE, name="s1")
+    lab.sync()
+    assert lab.instance.named("cmdb_ci_ip_router", "dc-r1")
+    assert lab.instance.named("cmdb_ci_ip_switch", "dc-s1")
+    assert not changes(lab.diff())
+
+
+def test_the_diff_names_the_field_that_an_expression_changes(lab: Lab) -> None:
+    lab.options(DEVICE)["columns"] = {"short_description": "{{ name }}/{{ serial }}"}
+    lab.instance.add(
+        "cmdb_ci_ip_switch", name="sw1", short_description="x", correlation_id="infrahub:Device:id-Device-sw1"
+    )
+    lab.node(DEVICE, name="sw1", serial="")
+    assert changes(lab.diff()) == {"Device sw1": {"action": "update", "short_description": "sw1/"}}
+
+
+def test_a_value_without_a_translation_stops_the_sync_before_any_write(lab: Lab) -> None:
+    lab.node(DEVICE, name="sw1", status="lost")
+    with pytest.raises(ServicenowError, match="Device sw1: status: `values` has no ServiceNow value for 'lost'"):
+        lab.sync()
+    assert not lab.instance.calls
+
+
+def test_the_filters_give_what_servicenow_stores() -> None:
+    assert ip_address("192.0.2.1/24") == "192.0.2.1"
+    assert netmask("192.0.2.1/24") == "255.255.255.0"
+    assert prefix_length("2001:db8::1/64") == "64"
+    assert servicenow_datetime("2026-12-31T01:02:03+01:00") == "2026-12-31 00:02:03"
+    assert [ip_address(None), netmask(""), prefix_length(None), servicenow_datetime(None)] == [""] * 4
+
+
+# --- What ServiceNow refuses or changes without saying so
+
+
+def test_a_text_that_servicenow_cuts_is_reported(lab: Lab) -> None:
+    lab.node(DEVICE, name="sw1", description="a text of more than twenty characters")
+    with pytest.raises(ServicenowWriteError, match="short_description: ServiceNow stores 'a text of more than'"):
+        lab.sync()
+
+
+def test_a_value_that_servicenow_ignores_is_reported(lab: Lab) -> None:
+    lab.options(DEVICE)["values"] = {"status": {"active": "Installed"}}
+    lab.node(DEVICE, name="sw1", status="active")
+    with pytest.raises(ServicenowWriteError, match="install_status: ServiceNow stores '' instead of 'Installed'"):
+        lab.sync()
+
+
+def test_a_field_that_does_not_exist_is_reported_for_an_empty_table(lab: Lab) -> None:
+    lab.field(DEVICE, "description")["mapping"] = "nosuchfield"
+    lab.node(DEVICE, name="sw1", description="x")
+    with pytest.raises(ServicenowWriteError, match="nosuchfield: the table has no such field"):
+        lab.sync()
+
+
+def test_a_difference_is_only_logged_when_the_config_says_so(lab: Lab) -> None:
+    lab.settings()["stored_differently"] = "warn"
+    lab.node(DEVICE, name="sw1", description="a text of more than twenty characters")
+    lab.sync()
+
+
+def test_a_refused_record_does_not_stop_the_others_and_its_children_are_named(lab: Lab) -> None:
+    lab.small_inventory()
+    lab.node(DEVICE, name="sw2", description="refuse me")
+    lab.node(PORT, name="eth0", device="sw2")
+    lab.instance.refused["refuse me"] = "a business rule"
+    with pytest.raises(ServicenowWriteError) as error:
+        lab.sync()
+    assert "2 problems while writing; the other records are written" in str(error.value)
+    assert "Device sw2: INSERT_FAILED" in str(error.value)
+    assert "Port sw2__eth0: not written, because Device sw2 has no record in ServiceNow" in str(error.value)
+    assert len(lab.instance.rows("cmdb_ci_network_adapter")) == 2
+    lab.instance.refused.clear()
+    assert set(changes(lab.diff())) == {"Device sw2", "Port sw2__eth0"}
+    lab.sync()
+    assert not changes(lab.diff())
+
+
+def test_the_error_says_how_to_write_a_class_without_identification_rule(lab: Lab) -> None:
+    lab.config["schema_mapping"][1]["mapping"] = "cmdb_ci_rack"
+    lab.node(DEVICE, name="rack1")
+    with pytest.raises(ServicenowWriteError, match="set `api: table` for this schema mapping"):
+        lab.sync()
+    lab.options(DEVICE)["api"] = "table"
+    lab.sync()
+    assert lab.instance.named("cmdb_ci_rack", "rack1")
+
+
+# --- Failures on the way
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [respond(503, {}), respond(429, {}, {"Retry-After": "1"}), requests.ConnectionError(), requests.ReadTimeout()],
+)
+@pytest.mark.parametrize("after", [False, True])
+@pytest.mark.parametrize("path", ["/batch", "/enhanced", "/queryEnhanced"])
+def test_a_temporary_failure_creates_no_record_twice(
+    lab: Lab, path: str, failure: requests.Response | Exception, *, after: bool
+) -> None:
+    lab.small_inventory()
+    lab.instance.fail(path, failure, after=after)
+    lab.sync()
+    assert {table: len(lab.instance.rows(table)) for table in ("cmn_location", "cmdb_ci", "sys_user_grmember")} == {
+        "cmn_location": 2,
+        "cmdb_ci": 3,
+        "sys_user_grmember": 2,
+    }
+    assert not changes(lab.diff())
+
+
+def test_a_sync_that_stops_in_the_middle_can_run_again(lab: Lab) -> None:
+    lab.small_inventory()
+    lab.instance.fail("/enhanced", respond(401, {"error": {"message": "User Not Authenticated"}}))
+    with pytest.raises(ServicenowError, match="CMDB identification: HTTP 401"):
+        lab.sync()
+    assert len(lab.instance.rows("cmn_location")) == 2
+    assert not lab.instance.rows("cmdb_ci")
+    lab.sync()
+    assert not changes(lab.diff())
+    assert len(lab.instance.rows("cmn_location")) == 2
+
+
+def test_one_record_that_breaks_the_request_does_not_stop_the_others(lab: Lab) -> None:
+    for name in ("a", "b", "c"):
+        lab.node(DEVICE, name=name)
+    lab.instance.fail("/enhanced", respond(500, {"error": {"message": "Exception"}}))
+    lab.sync()
+    assert len(lab.instance.rows("cmdb_ci")) == 3
+
+
+def test_interfaces_of_one_device_are_never_in_two_requests_at_a_time(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lab.settings().update(write_batch_size=2, write_concurrency=4)
+    lab.node(DEVICE, name="sw1")
+    lab.node(DEVICE, name="sw2")
+    for number in range(5):
+        lab.node(PORT, name=f"eth{number}", device="sw1")
+    lab.node(PORT, name="eth0", device="sw2")
+    adapter = lab.adapter()
+    diff = adapter.diff_from(lab.source, flags=FLAGS)
+    assert adapter.destination
+    writer, seen = adapter.destination.writer, []
+    group = writer._lanes
+
+    def lanes(creates: Sequence[RecordWrite]) -> list[list[Sequence[RecordWrite]]]:
+        seen.append(group(creates))
+        return seen[-1]
+
+    monkeypatch.setattr(writer, "_lanes", lanes)
+    adapter.sync_from(lab.source, diff=diff, flags=FLAGS)
+    [ports] = [part for part in seen if part and part[0][0][0].owner_id]
+    owners = [{record.owner_id for chunk in lane for record in chunk} for lane in ports]
+    assert sorted(len(lane) for lane in ports) == [1, 3]
+    assert not owners[0] & owners[1]
+
+
+# --- Records whose node is gone
+
+
+def test_a_record_whose_node_is_gone_stays_by_default(lab: Lab) -> None:
+    lab.node(DEVICE, name="sw1")
+    lab.sync()
+    lab.source.remove(lab.get(DEVICE, "sw1"))
+    lab.flags = DiffSyncFlags.NONE  # even when the project asks DiffSync for every deletion
+    assert not changes(lab.diff())
+
+
+@pytest.mark.parametrize("action", ["retire", "delete"])
+def test_only_records_of_the_sync_are_retired_or_deleted(lab: Lab, action: str) -> None:
+    lab.instance.add("cmdb_ci_ip_switch", name="of somebody else")
+    lab.instance.add("cmdb_ci_ip_switch", name="of another tool", correlation_id="other:1")
+    lab.node(DEVICE, name="sw1", status="active")
+    lab.node(DEVICE, name="sw2", status="active")
+    lab.sync()
+    lab.source.remove(lab.get(DEVICE, "sw1"))
+    lab.options(DEVICE)["unmatched"] = {
+        "action": action,
+        **({"set": {"install_status": 7}} if action == "retire" else {}),
+    }
+    assert [item["action"] for item in changes(lab.diff()).values()] == ["delete"]
+    lab.sync()
+    rows = {row["name"]: row["install_status"] for row in lab.instance.rows("cmdb_ci_netgear").values()}
+    expected = {
+        "of somebody else": "",
+        "of another tool": "",
+        "sw2": "1",
+        **({"sw1": "7"} if action == "retire" else {}),
+    }
+    assert rows == expected
+    assert not changes(lab.diff())
+
+
+def test_too_many_gone_nodes_stop_the_sync_before_any_write(lab: Lab) -> None:
+    for number in range(3):
+        lab.node(DEVICE, name=f"sw{number}")
+    lab.sync()
+    for item in list(lab.source.get_all(DEVICE)):
+        lab.source.remove(item)
+    lab.options(DEVICE)["unmatched"] = {"action": "delete", "limit": 2}
+    lab.instance.calls.clear()
+    with pytest.raises(ServicenowError, match=r"would delete 3 records, more than unmatched\.limit, which is 2"):
+        lab.sync()
+    assert not lab.instance.calls
+
+
+# --- Config
+
+
+@pytest.mark.parametrize(
+    ("kind", "options", "message"),
+    [
+        (DEVICE, {"values": {"nosuch": {"a": 1}}}, "names nosuch, which is not in `fields`"),
+        (DEVICE, {"columns": {"name": "{{ nosuch }}"}}, "reads nosuch, not a field of the mapping"),
+        (DEVICE, {"columns": {"name": "{{ name"}}, "expression of the column 'name' is not valid"),
+        (DEVICE, {"columns": {"sys_id": "x"}}, "not a field that the adapter can write"),
+        (DEVICE, {"id_field": "name"}, "id_field: the mapping already writes to 'name'"),
+        (DEVICE, {"unmatched": {"action": "delete"}}, "unmatched needs id_field"),
+        (DEVICE, {"id_field": "correlation_id", "unmatched": {"action": "retire"}}, "`set` names the fields"),
+        (PORT, {"owner": {"field": "name"}}, "must start with a field that has a `reference`"),
+    ],
+)
+def test_a_config_that_cannot_work_is_refused(lab: Lab, kind: str, options: dict[str, Any], message: str) -> None:
+    lab.settings()["resources"][kind] = options
+    with pytest.raises(ValueError, match=message):
+        lab.adapter()
+
+
+@pytest.mark.parametrize("mapping", ["location.name", "install_status.display_value"])
+def test_a_mapping_that_cannot_be_written_is_refused(lab: Lab, mapping: str) -> None:
+    lab.field(DEVICE, "description")["mapping"] = mapping
+    with pytest.raises(ServicenowError, match="cannot be written"):
+        lab.adapter()
+
+
+def test_the_cmdb_api_needs_a_discovery_source(lab: Lab) -> None:
+    del lab.settings()["discovery_source"]
+    with pytest.raises(ValueError, match="set `discovery_source`"):
+        lab.adapter()
+
+
+def test_a_source_refuses_the_options_of_a_destination(lab: Lab) -> None:
+    config = SyncConfig.model_validate(lab.config)
+    with pytest.raises(ValueError, match="can only be used when ServiceNow is the destination"):
+        ServicenowAdapter(target="source", adapter=config.destination, config=config)
