@@ -21,11 +21,16 @@ if TYPE_CHECKING:
 
     from .capabilities import AdapterRole
 
-# The node kinds an Infrahub destination's `source` and `owner` settings may name. They are
-# the kinds Infrahub accepts as the source or owner of a value.
 LineageNodeKind = Literal["CoreAccount", "CoreAccountGroup", "CoreRepository", "CoreReadOnlyRepository"]
-LINEAGE_NODE_KINDS: tuple[str, ...] = get_args(LineageNodeKind)
 LineageSettingName = Literal["source", "owner"]
+# The node kinds each setting may name. Infrahub 1.13 refuses a repository as an owner, so no
+# configuration may name one, on any version of Infrahub.
+SOURCE_NODE_KINDS: tuple[LineageNodeKind, ...] = get_args(LineageNodeKind)
+OWNER_NODE_KINDS: tuple[LineageNodeKind, ...] = ("CoreAccount", "CoreAccountGroup")
+_NODE_KINDS: Mapping[LineageSettingName, tuple[LineageNodeKind, ...]] = {
+    "source": SOURCE_NODE_KINDS,
+    "owner": OWNER_NODE_KINDS,
+}
 _LINEAGE_NODE_KEYS = frozenset({"kind", "name"})
 _LINEAGE_FINDING_CODE = "invalid-lineage-setting"
 # Longest configured value a finding message repeats; longer values are not echoed.
@@ -97,8 +102,8 @@ def _parse_named_node_fields(setting: LineageSettingName, value: Mapping[Any, ob
     if "kind" not in value:
         return f"`{setting}` has no `kind`"
     kind = value["kind"]
-    if kind not in LINEAGE_NODE_KINDS:
-        allowed = ", ".join(LINEAGE_NODE_KINDS)
+    if kind not in _NODE_KINDS[setting]:
+        allowed = ", ".join(_NODE_KINDS[setting])
         return f"`{setting}` kind {_echo(kind)} is not one of the allowed kinds: {allowed}"
     if "name" not in value:
         return f"`{setting}` has no `name`"

@@ -505,6 +505,21 @@ def test_only_a_destination_adapter_refuses_lineage_settings(
         )
 
 
+def test_a_destination_adapter_is_not_built_for_a_repository_as_the_owner(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every stage builds the adapter first, so a configuration registered before the rule plans and applies nothing."""
+    monkeypatch.setattr("infrahub_sync.adapters.infrahub.InfrahubClientSync", _SchemaOnlyClient)
+    settings = {
+        "url": "http://infrahub.invalid",
+        "token": "test-token",
+        "owner": {"kind": "CoreRepository", "name": "inventory"},
+    }
+    adapter = SyncAdapter(name="infrahub", settings=settings)
+    config = SyncConfig(name="repository-owner", source=adapter, destination=adapter, schema_mapping=[])
+
+    with pytest.raises(InfrahubLineageSettingsError, match="`owner` kind `CoreRepository`"):
+        InfrahubAdapter(target="destination", adapter=adapter, config=config)
+
+
 def _ordered_side(label: str, events: list[str]) -> MagicMock:
     side = MagicMock()
     side.top_level = []

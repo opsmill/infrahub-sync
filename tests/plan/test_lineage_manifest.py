@@ -115,6 +115,17 @@ def test_the_manifest_records_the_named_owner_by_kind_and_name(tmp_path: Path) -
     assert PlanManifest.model_validate(written).lineage == LINEAGE.model_copy(update={"owner": OWNER})
 
 
+def test_a_plan_saved_with_a_repository_as_the_owner_can_still_be_read(tmp_path: Path) -> None:
+    """The configuration check refuses that owner now, and the review of an older plan keeps working."""
+    repository = LineageNodeRecord(kind="CoreRepository", name="inventory")
+
+    written = _written_manifest(tmp_path, LINEAGE.model_copy(update={"owner": repository}))
+
+    lineage = PlanManifest.model_validate(written).lineage
+    assert lineage is not None
+    assert lineage.owner == repository
+
+
 def test_the_manifest_records_no_owner_as_null(tmp_path: Path) -> None:
     """With no owner named, `lineage.owner` is present and `null`."""
     written = _written_manifest(tmp_path, LINEAGE)

@@ -76,6 +76,7 @@ from infrahub_sync.plan.canonical import canonical_json_bytes
 from infrahub_sync.plan.destination_check import DestinationNode, PlannedNodeRead, comparable_value, decimal_value
 from infrahub_sync.plan.errors import (
     ImportAccountMismatchError,
+    InfrahubLineageSettingsError,
     NamedLineageNodeNotFoundError,
     NullRelationshipValueError,
     PeerAmbiguousError,
@@ -1179,13 +1180,6 @@ def _unresolved_peer_identifiers(
         if identifier not in peer_data
         or (peer_data[identifier] is None and identifier not in verified_null_identifiers)
     )
-
-
-class InfrahubLineageSettingsError(ValueError):
-    """The destination's `source`, `owner` or `protect` setting is refused.
-
-    The message lists one refusal per setting, each naming the setting.
-    """
 
 
 class ImportAccountUnreadableError(RuntimeError):
