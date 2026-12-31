@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from infrahub_sync.adapters.infrahub import IMPORT_ACCOUNT_QUERY
 from infrahub_sync.cache.cursors import CursorState, CursorTier
+from infrahub_sync.infrahub_relationship_input import RELATIONSHIP_INPUT_QUERY
 from tests.adapters.test_infrahub_metadata_read import (
     ALICE,
     DEVICE_KIND,
@@ -212,7 +213,7 @@ class WarmClient(MetadataClient):
 
     def execute_graphql(self, *args: Any, **kwargs: Any) -> dict[str, Any]:  # noqa: ANN401
         query = kwargs["query"]
-        if query == IMPORT_ACCOUNT_QUERY or "InfrahubInfo" in query:
+        if query in {IMPORT_ACCOUNT_QUERY, RELATIONSHIP_INPUT_QUERY} or "InfrahubInfo" in query:
             return super().execute_graphql(*args, **kwargs)
         kind = next((name for name in SCHEMAS if re.search(rf"\b{name}\s*[({{]", query)), None)
         if kind is None:

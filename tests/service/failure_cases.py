@@ -31,6 +31,7 @@ from infrahub_sdk.exceptions import AuthenticationError, GraphQLError, ServerNot
 from infrahub_sync import RecordLoadError, TransformError
 from infrahub_sync.adapters.infrahub import PeerResolver
 from infrahub_sync.configuration.credentials import CredentialConfigurationError
+from infrahub_sync.infrahub_relationship_input import RelationshipInputUnreadableError
 from infrahub_sync.plan.errors import (
     LeftOutConfirmationRequiredError,
     NamedLineageNodeNotFoundError,
@@ -453,6 +454,13 @@ CASES: tuple[FailureCase, ...] = (
             ServerNotResponsiveError(url=ADDRESS, message=text),
         ),
         "destination_schema_unavailable",
+    ),
+    FailureCase(
+        "relationship-form-unreadable",
+        "apply",
+        lambda text: _chained(RelationshipInputUnreadableError(), RuntimeError(text)),
+        "destination_schema_unavailable",
+        {"system": DESTINATION},
     ),
     FailureCase(
         "destination-peer-missing",

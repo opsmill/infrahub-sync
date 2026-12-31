@@ -1,6 +1,6 @@
 # 31. An import writes as the account of its token, and sets an owner only on values it creates
 
-**Status**: Accepted
+**Status**: Accepted; amended by [ADR 0078](0078-an-import-writes-the-relationship-form-that-the-server-takes.md)
 **Date**: 2026-11-14
 **Source**: `dev/specs/archive/009-import-lineage/research.md` (R-3, R-4, R-6),
 `dev/specs/archive/009-import-lineage/spec.md` (Clarifications, D-3, D-4, D-8)
@@ -91,3 +91,19 @@ off. A reviewed plan also did not say which account would write it.
   plan format version, and the destination can change between the plan and the apply.
 - **Take the added peers from the last-change file of the plan.** Rejected: that file is display
   data, and an apply must not depend on data the reviewer does not approve as writes.
+
+## Amendment, 2026-12-31: an update sends no owner, and a repository cannot be an owner
+
+[ADR 0078](0078-an-import-writes-the-relationship-form-that-the-server-takes.md) aligns the owner of an import with the
+ownership model of Infrahub 1.13, in which an owner belongs to an attribute or to a whole relationship, and not to one
+peer:
+
+- An update sends no owner, also on the relationship edges it adds. When an update adds a peer, Infrahub 1.13 gives it the
+  owners that the relationship already has, and Infrahub 1.12 gives it no owner.
+- An apply no longer reads the current peers of a node to find the edges that need the owner.
+- The kind of an `owner` is `CoreAccount` or `CoreAccountGroup`. A repository can still be a `source`.
+
+A create still sets the named owner on each value it writes, except on an attribute it writes as null. An update still
+never changes the owner of an attribute or of an edge that stays. The body above is unchanged. Where it says that an
+update puts the owner on the edges it adds, that an apply makes one more read when an owner is named, or that a repository
+can be an owner, this amendment takes precedence.

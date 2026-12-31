@@ -20,6 +20,7 @@ from infrahub_sync.plan.errors import PeerNotFoundError
 from infrahub_sync.plan.models import RelationshipReference
 from tests.adapters.test_infrahub_planned_write import (
     DEFAULT_DESTINATION_ID,
+    GROUP_KIND,
     TAG_KIND,
     TAG_SCHEMA,
     TEAM_KIND,
@@ -84,8 +85,8 @@ def _team(action: str, indexes: range | list[int]) -> Any:  # noqa: ANN401
     )
 
 
-def _apply(client: RecordingClient, operation: Any, *, owner: str | None = None) -> None:  # noqa: ANN401
-    adapter = make_adapter(client, owner=owner)
+def _apply(client: RecordingClient, operation: Any) -> None:  # noqa: ANN401
+    adapter = make_adapter(client)
     adapter.apply_planned_operation(operation=operation, peers=adapter.new_peer_resolver())
 
 
@@ -215,11 +216,21 @@ def test_identities_that_record_a_destination_id_are_read_in_pages_of_ids() -> N
 def test_an_empty_planned_list_removes_every_current_peer_through_the_delta() -> None:
     """The relationship ends with exactly the planned peers, as with the upsert (ADR 0012)."""
     client = TagDestination()
-    client.existing_peers[TEAM_KIND, "members"] = [_tag_id(i) for i in range(PEERS)]
+    client.existing_peers[GROUP_KIND, "members"] = [_tag_id(i) for i in range(PEERS)]
+    client.existing_peers[GROUP_KIND, "watchers"] = [_tag_id(i) for i in range(PEERS)]
+    client.peer_hfids = {_tag_id(i): [_tag_name(i)] for i in range(PEERS)}
+    watchers = _members(range(PEERS)).model_copy(update={"field": "watchers"})
+    operation = make_operation(
+        kind=GROUP_KIND,
+        action="update",
+        identity={"name": "group-a"},
+        payload={"name": "group-a"},
+        relationships=[_members([]), watchers],
+    )
 
-    _apply(client, _team("update", []), owner="owner-group-1")
+    _apply(client, operation)
 
-    assert client.mutation_names == [f"{TEAM_KIND}Update", "RelationshipRemove"]
+    assert client.mutation_names == [f"{GROUP_KIND}Update", "RelationshipRemove"]
     assert sorted(rendered_relationship_ids(client.mutations[1][1], "members") or []) == sorted(
         _tag_id(i) for i in range(PEERS)
     )

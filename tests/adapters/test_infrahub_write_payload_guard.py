@@ -1,7 +1,7 @@
 """No write payload carries `updated_at` or `_relation__updated_at`.
 
 A plan reads the destination with `include_metadata=True`, and apply reads a node's current
-peers before an update that adds edges. Infrahub's mutation inputs do not accept the
+peers before a large update of its relationships. Infrahub's mutation inputs do not accept the
 metadata fields, so the write path builds fresh payloads and never saves a node it read.
 These cases keep it that way: the destination answers every read with change times, and no
 rendered mutation may carry one.
@@ -64,6 +64,21 @@ TEAM_UPDATE = make_operation(
     ],
 )
 
+KEPT_PEERS = [f"kept-{index}" for index in range(10)]
+# Enough peers that apply reads the node's current ones first.
+LARGE_TEAM_UPDATE = TEAM_UPDATE.model_copy(
+    update={
+        "relationships": [
+            RelationshipReference(
+                field="members",
+                peer_kind=TAG_KIND,
+                cardinality="many",
+                peers=[{"name": name} for name in ["tag-b", "tag-c", *KEPT_PEERS]],
+            )
+        ]
+    }
+)
+
 SERVER_UPDATE = server_operation("server-a").model_copy(update={"action": "update", "destination_id": "server-id-1"})
 
 
@@ -73,6 +88,7 @@ SERVER_UPDATE = server_operation("server-a").model_copy(update={"action": "updat
         pytest.param(TEAM_CREATE, id="create-many-edges"),
         pytest.param(server_operation("server-a"), id="create-one-edge"),
         pytest.param(TEAM_UPDATE, id="update-many-edges"),
+        pytest.param(LARGE_TEAM_UPDATE, id="large-update-many-edges"),
         pytest.param(SERVER_UPDATE, id="update-one-edge"),
     ],
 )
@@ -80,7 +96,8 @@ SERVER_UPDATE = server_operation("server-a").model_copy(update={"action": "updat
 def test_no_write_payload_carries_a_change_time(operation: PlannedOperation, owner: str | None) -> None:
     """Neither a create nor an update sends `updated_at` or `_relation__updated_at`."""
     client = MetadataClient()
-    client.existing_peers[TEAM_KIND, "members"] = ["tag-id-2"]
+    client.existing_peers[TEAM_KIND, "members"] = ["tag-id-2", *(f"id-{name}" for name in KEPT_PEERS)]
+    client.peer_hfids = {f"id-{name}": [name] for name in KEPT_PEERS}
     client.existing_peers[operation.kind, "site"] = ["site-id-1"]
     adapter = make_adapter(client, source=IMPORT_ACCOUNT_ID, owner=owner, protect=True)
     peers = PeerResolver(adapter)
@@ -95,7 +112,7 @@ def test_no_write_payload_carries_a_change_time(operation: PlannedOperation, own
     assert client.mutations
     rendered = "\n".join(query for _, query in client.mutations)
     assert "updated_at" not in rendered, f"A write payload may carry no change time:\n{rendered}"
-    if owner is not None and operation.action == "update":
+    if operation is LARGE_TEAM_UPDATE:
         assert client.fetched, "Precondition: the update read the node's current peers."
         # Saving the node it read would send the change times, so the case is not vacuous.
         assert "_relation__updated_at" in str(client.fetched[0]._generate_input_data()), (

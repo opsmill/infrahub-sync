@@ -1926,8 +1926,11 @@ Branch `demo-test` does not exist in Infrahub. Next step: Create it, or start th
 ```
 
 A failure to read the destination schema also records a cause and a next action, for example a
-refused token or a missing permission. An error that Sync does not know records its class name
-only.
+refused token or a missing permission. Its failure type is `destination_schema_unavailable`. A plan
+or an apply records the same type when the GraphQL schema of Infrahub does not say in which form it
+takes a relationship, and stops before it writes any node; see
+[The form of a relationship cannot be read](../integrations/infrahub.mdx#the-form-of-a-relationship-cannot-be-read).
+An error that Sync does not know records its class name only.
 
 A failure record written by this release also holds these fields. A field that does not apply
 is `null` or absent:

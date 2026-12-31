@@ -91,6 +91,8 @@ it as a group of one and returns the destination node id.
 5b. UPDATE, or a create a resume found: node.id = the destination id   # never in `data`
 6.  render <Kind>Create for a create, <Kind>Update for an update, from
        node._generate_input_data(exclude_hfid=True) and node._generate_mutation_query()
+6b. INFRAHUB 1.13: put the peers of each rendered relationship under `peer` or `peers`,
+       and on a create give each relationship the named owner in `owners`
 7.  send it as one aliased mutation (m0, m1, ...) of its group's request   # the ONLY write,
        followed by the delta of ADR 0074 after a confirmed Update
 7b. UPDATE: a NODE_NOT_FOUND + http_status 404 error for its alias → StaleDestinationIdError
@@ -264,12 +266,18 @@ as a possible partial write.
 
 Before the first write, the engine calls `InfrahubAdapter.resolve_lineage(saved_plan=manifest)`.
 It reads the import account, which is the account that owns the API token, and looks up the node
-that each `source` and `owner` setting names. It refuses the apply before any write when:
+that each `source` and `owner` setting names. It refuses the apply before it writes any node when:
 
 - the saved plan records no import account (`PlanLineageMissingError`);
 - the import account differs from the one the plan recorded (`ImportAccountMismatchError`, which
   names both accounts);
-- a named node does not exist (`NamedLineageNodeNotFoundError`).
+- a named node does not exist (`NamedLineageNodeNotFoundError`);
+- the server does not say in which form it takes a relationship (`RelationshipInputUnreadableError`, see
+  [The form of a relationship](#the-form-of-a-relationship)).
+
+A setting that breaks a rule, such as a repository as the owner, is refused earlier, when the destination
+adapter is built (`InfrahubLineageSettingsError`). The run records it as `lineage_refused`, with its cause
+and next action, as the first three refusals of this list.
 
 A planned write attempted before this call is refused (`LineageNotResolvedError`), so no value is
 written without a source.
@@ -279,23 +287,60 @@ Each write then carries these properties on every attribute and relationship edg
 | Property | Create | Update |
 |---|---|---|
 | `source` | The import account, or the named source | The same |
-| `owner` | The named owner, when the sync configuration names one | Not sent on attributes or on edges the node already has. Sent only on the edges the update adds |
+| `owner` | The named owner, when the sync configuration names one | Not sent |
 | `is_protected` | `true` when `protect` is on; otherwise the key is not sent | The same |
 
-To find the edges an update adds, `_set_owner_on_added_edges` calls `_current_peer_ids`: one
-`client.get` by the recorded `destination_id`, which includes the cardinality-many relationships
-the update writes and excludes every attribute and every other relationship. An edge is added when
-its peer is not among the node's current peers (cardinality many), or differs from the current
-peer (cardinality one). The read is made only when the sync configuration names an owner and the update
-writes relationships. When the node is not found, no edge gets the owner, and the `<Kind>Update` that
-follows is refused because its recorded id no longer exists.
+An update sends no owner, so the owner of an attribute, and of an edge that stays, never changes,
+including an empty one. For a peer that an update adds, or that replaces the peer of a one-peer
+relationship, the owners of the relationship apply on Infrahub 1.13, where an owner belongs to a whole
+relationship. On Infrahub 1.12 its edge has no owner. A create that a resume sends as
+`<Kind>Update` is an update here.
 
 `clear_lineage_on_pool_edges` then removes all three properties from an edge whose input carries
 `from_pool`, so a resource pool stays the source of an edge it allocates. No current write path
 allocates from a pool.
 
 [ADR 0031](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0031-an-import-writes-as-the-account-of-its-token.md)
-records why.
+records why, and [ADR 0078](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0078-an-import-writes-the-relationship-form-that-the-server-takes.md)
+why an update sends no owner.
+
+#### The form of a relationship
+
+Infrahub 1.12 and the next release, 1.13, take the relationships of a `<Kind>Create` and a
+`<Kind>Update` in different forms, and each refuses the form of the other:
+
+| Relationship | Infrahub 1.12 | Infrahub 1.13 |
+|---|---|---|
+| Cardinality one | `site: {id: "..."}` | `site: {peer: {id: "..."}, owners: [...]}` |
+| Cardinality one, emptied by an update | `site: null` | `site: {peer: null}` |
+| Cardinality many | `tags: [{id: "..."}]` | `tags: {peers: [{id: "..."}], owners: [...]}` |
+
+`owners` is sent only by a create, and only when the sync configuration names an owner.
+`RelationshipAdd` and `RelationshipRemove` have the same form on both versions.
+
+`infrahub_sync/infrahub_relationship_input.py` holds the question and the change of the form.
+
+- **The question.** The last read of `resolve_lineage` calls `takes_relationship_objects`, once at the
+  start of a plan and once at the start of an apply. It sends one introspection query for the type of
+  `members` in `CoreStandardGroupCreateInput`: an input object means the 1.13 form, and a list the 1.12
+  form. Any other answer raises `RelationshipInputUnreadableError`, and an error of the request
+  propagates. Both stop the plan or the apply before it writes any node. For the unreadable answer, the run
+  records the failure type `destination_schema_unavailable`, the message of the error as the cause, and
+  its next action (`infrahub_sync/service/failure_cause.py`).
+- **The answer.** `ResolvedLineage.relationship_objects` holds it for the plan or the apply that asked.
+  No plan records it, because a team can upgrade the server between the plan and the apply.
+- **The change.** The SDK renders the 1.12 form. The checks that read the rendered input, such as the
+  check of an emptied one-peer relationship, therefore read that form on both versions. As its last step,
+  `prepare_planned_write` calls `relationship_objects`, which puts the peers of each relationship under
+  `peer` or `peers`.
+- **The owner of a create for 1.13.** `owners_of_written_fields` replaces `owner` by `owners` on each
+  attribute, removes the owner from each peer, and sets `owners` on each relationship. An attribute whose
+  value is null gets no owner on either version. A relationship with a peer from a resource pool gets none.
+
+`close_proposed_change` (`infrahub_sync/service/branch_review.py`) asks the same question before a
+scheduled run with branch review writes the comment on an earlier Proposed Change that is open. When the
+answer cannot be read, it writes neither the comment nor the closed state and raises
+`ProposedChangeCloseFailedError`.
 
 ### Peer resolution
 
@@ -356,8 +401,9 @@ peer. On an update, plan format 5 records an emptied relationship as a one-peer 
 peer when the destination node holds a peer, the source holds none, the destination schema does
 not require the field, and no configured filter removed the source's peer
 ([The saved plan artifact](plan-artifact.md#an-emptied-one-peer-relationship)). Planned apply writes
-it as `<field>: null` in the one `<Kind>Update` of the operation, and no warning is logged. A plan of
-format 4 cannot record an emptied relationship, so applying it leaves that relationship as it is.
+it as `<field>: null` (Infrahub 1.12) or `<field>: {peer: null}` (Infrahub 1.13) in the one
+`<Kind>Update` of the operation, and no warning is logged. A plan of format 4 cannot record an emptied
+relationship, so applying it leaves that relationship as it is.
 
 A null mandatory cardinality-one relationship is never meaningful. Planned apply refuses it with
 `NullRelationshipValueError` before SDK rendering or any destination mutation, rather than allowing the
@@ -386,9 +432,9 @@ targeted relationship write this path used to make was deleted; it carries the l
 of the forms that came before it. An update whose current peers were read writes the delta of ADR 0074
 instead, after its `Update`.
 
-`peers: []` under `cardinality: "many"` means "empty the set", and the `Update` carries `[]` for it. The
-observable throughout is the **issued destination write carrying the plan's peer list** — not the
-manager's in-memory state and not a mocked adapter call.
+`peers: []` under `cardinality: "many"` means "empty the set", and the `Update` carries `[]` for it, or
+`{peers: []}` for Infrahub 1.13. The observable throughout is the **issued destination write carrying
+the plan's peer list** — not the manager's in-memory state and not a mocked adapter call.
 
 ### The apply loop
 
@@ -781,7 +827,7 @@ attribute values with the source the apply resolved.
 | Found | Write |
 | --- | --- |
 | No node | `<Kind>Create` |
-| One node whose key values hold the run's source | `<Kind>Update` with that node's id; the owner only on the edges it adds, and the current-peer read and delta of ADR 0074 as for an update. The record keeps the action `create` |
+| One node whose key values hold the run's source | `<Kind>Update` with that node's id and no owner, and the current-peer read and delta of ADR 0074 as for an update. The record keeps the action `create` |
 | One node with another source, or none | Refused before any write: `CreateNodeExistsError`, `wrote = False`. The message says the node exists and was not written by this import, and that a new plan records it as an update |
 | Several nodes | Refused before any write: `CreateKeyAmbiguousError`, `wrote = False` |
 | A key component without a value, or whose peer resolves to no node | Refused before any write: `CreateKeyUnfilterableError`, `wrote = False`. Never read as "no node" |

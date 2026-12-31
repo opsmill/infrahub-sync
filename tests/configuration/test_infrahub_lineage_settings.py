@@ -7,15 +7,18 @@ from typing import Any
 import pytest
 
 from infrahub_sync.configuration.infrahub_lineage import (
-    LINEAGE_NODE_KINDS,
+    OWNER_NODE_KINDS,
+    SOURCE_NODE_KINDS,
     InfrahubLineageSettings,
     NamedLineageNode,
     parse_infrahub_lineage_settings,
 )
 
 
-@pytest.mark.parametrize("setting", ["source", "owner"])
-@pytest.mark.parametrize("kind", LINEAGE_NODE_KINDS)
+@pytest.mark.parametrize(
+    ("setting", "kind"),
+    [*(("source", kind) for kind in SOURCE_NODE_KINDS), *(("owner", kind) for kind in OWNER_NODE_KINDS)],
+)
 def test_each_allowed_kind_is_accepted(setting: str, kind: str) -> None:
     """A `{kind, name}` with an allowed kind parses to a named node."""
     result = parse_infrahub_lineage_settings({setting: {"kind": kind, "name": "network-team"}})
@@ -23,6 +26,22 @@ def test_each_allowed_kind_is_accepted(setting: str, kind: str) -> None:
     assert result.findings == ()
     assert result.settings is not None
     assert getattr(result.settings, setting) == NamedLineageNode(kind=kind, name="network-team")  # ty: ignore[invalid-argument-type]
+
+
+@pytest.mark.parametrize("kind", ["CoreRepository", "CoreReadOnlyRepository"])
+def test_a_repository_is_accepted_as_the_source_and_refused_as_the_owner(kind: str) -> None:
+    """The finding names the setting, the kind and the kinds that are allowed."""
+    repository = {"kind": kind, "name": "inventory"}
+
+    result = parse_infrahub_lineage_settings({"source": repository, "owner": repository})
+
+    assert result.settings is None
+    assert [(finding.location, finding.message) for finding in result.findings] == [
+        (
+            "/configuration/destination/settings/owner",
+            f"`owner` kind `{kind}` is not one of the allowed kinds: CoreAccount, CoreAccountGroup",
+        )
+    ]
 
 
 @pytest.mark.parametrize(

@@ -29,6 +29,7 @@ from infrahub_sync.configuration import SyncConfiguration, parse_sync_configurat
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 from infrahub_sync.configuration.runtime import resolve_runtime_instance
 from infrahub_sync.execution import execute_run
+from infrahub_sync.infrahub_relationship_input import RELATIONSHIP_INPUT_QUERY
 from infrahub_sync.plan.review import SavedPlan
 from infrahub_sync.product_store import ProductRun, local_product_projection
 from infrahub_sync.product_store.adapter_versions import declarations_of_configuration
@@ -36,6 +37,7 @@ from infrahub_sync.runtime_schema import RegisteredSourceClasses, build_runtime_
 from infrahub_sync.runtime_schema import worker as worker_module
 from infrahub_sync.utils import PlanApplier, get_potenda_from_instance
 from tests.configuration.validation_configurations import DESTINATION_CREDENTIAL, credential_configuration_data
+from tests.helpers.infrahub_graphql import relationship_input_answer
 from tests.helpers.stored_credentials import create_stored_credential_names
 from tests.product_store.sample_adapters import ADMIN, SAMPLE, install_adapter_file, recover_sample_directory
 from tests.runtime_schema.override_refusals import (
@@ -157,10 +159,12 @@ class _InfrahubClient:
 
     @staticmethod
     def execute_graphql(*, query: str) -> dict[str, Any]:
-        """The import account behind the token, as its `AccountProfile` query answers it.
+        """The relationship form of Infrahub 1.12, or the import account behind the token, by the query.
 
         Only the arguments infrahub-sdk 1.18 accepts: `operation_name` arrived in 1.22.
         """
+        if query == RELATIONSHIP_INPUT_QUERY:
+            return relationship_input_answer("1.12")
         assert "AccountProfile" in query, f"unexpected GraphQL query {query!r}"
         return {"AccountProfile": {"id": "import-account-id", "name": {"value": "import-account"}}}
 

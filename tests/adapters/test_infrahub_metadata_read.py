@@ -35,6 +35,7 @@ from infrahub_sync.adapters.infrahub import (
     metadata_read_supported,
 )
 from infrahub_sync.cache.cursors import CursorState, CursorTier, capture_safe_cursors
+from infrahub_sync.infrahub_relationship_input import RELATIONSHIP_INPUT_QUERY
 from infrahub_sync.plan.identity import canonical_identity, operation_id
 from infrahub_sync.plan.last_changes import LastChange
 from infrahub_sync.plan.models import (
@@ -43,6 +44,7 @@ from infrahub_sync.plan.models import (
     RecordedAccountRecord,
     RelationshipReference,
 )
+from tests.helpers.infrahub_graphql import relationship_input_answer
 
 DEVICE_KIND = "LabDevice"
 SITE_KIND = "LabSite"
@@ -219,6 +221,9 @@ class MetadataClient(InfrahubClientSync):
         if query == IMPORT_ACCOUNT_QUERY:
             self.calls.append(("account_profile", {}))
             return {"AccountProfile": {"id": "account-import", "name": {"value": "import"}}}
+        if query == RELATIONSHIP_INPUT_QUERY:
+            self.calls.append(("relationship_input", {}))
+            return relationship_input_answer("1.12")
         if "InfrahubInfo" in query:
             self.calls.append(("version", {}))
             if isinstance(self.version, Exception):
@@ -486,7 +491,7 @@ def test_an_apply_does_not_read_the_server_version() -> None:
 
     destination.resolve_lineage(saved_plan=saved_plan)  # ty: ignore[invalid-argument-type]
 
-    assert client.calls == [("account_profile", {})]
+    assert client.calls == [("account_profile", {}), ("relationship_input", {})]
     assert destination.metadata_read is False
 
 

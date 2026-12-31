@@ -115,6 +115,17 @@ def test_the_manifest_records_the_named_owner_by_kind_and_name(tmp_path: Path) -
     assert PlanManifest.model_validate(written).lineage == LINEAGE.model_copy(update={"owner": OWNER})
 
 
+def test_a_plan_saved_with_a_repository_as_the_owner_can_still_be_read(tmp_path: Path) -> None:
+    """The configuration check refuses that owner now, and the review of an older plan keeps working."""
+    repository = LineageNodeRecord(kind="CoreRepository", name="inventory")
+
+    written = _written_manifest(tmp_path, LINEAGE.model_copy(update={"owner": repository}))
+
+    lineage = PlanManifest.model_validate(written).lineage
+    assert lineage is not None
+    assert lineage.owner == repository
+
+
 def test_the_manifest_records_no_owner_as_null(tmp_path: Path) -> None:
     """With no owner named, `lineage.owner` is present and `null`."""
     written = _written_manifest(tmp_path, LINEAGE)
@@ -157,14 +168,14 @@ def _plan_resource(lineage: dict[str, Any] | None) -> PlanResource:
 def test_the_plan_summary_shows_the_owner_notice_exactly_when_an_owner_is_named(
     owner: dict[str, str] | None, *, notice_shown: bool
 ) -> None:
-    """`runs plan` says the owner setting covers only values the run creates."""
+    """`runs plan` says the owner setting covers only nodes the run creates."""
     client = MagicMock(spec=SyncClient)
     client.get_plan.return_value = _plan_resource(LINEAGE.model_dump(mode="json") | {"owner": owner})
 
     result = CliRunner().invoke(app, ["runs", "plan", RUN_ID], obj={"client": client})
 
     assert result.exit_code == 0, result.output
-    assert OWNER_SCOPE_NOTICE == "The owner setting applies only to values this run creates."
+    assert OWNER_SCOPE_NOTICE == "The owner setting applies only to nodes this run creates."
     assert (OWNER_SCOPE_NOTICE in result.output) is notice_shown, result.output
 
 

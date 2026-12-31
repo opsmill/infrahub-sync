@@ -308,26 +308,39 @@ def _members(names: list[str]) -> Any:  # noqa: ANN401
     )
 
 
+KEPT_PEERS = [f"kept-{index}" for index in range(10)]
+
+
+def _large_team(client: RecordingClient, names: list[str], *, current: list[str], action: str = "update") -> Any:  # noqa: ANN401
+    """A write of `team-a` with enough peers that its changes of `members` are sent as a delta.
+
+    The node holds the peer ids of `current` and the ten peers of `KEPT_PEERS`. The write keeps
+    those ten, which no memo holds, and adds `names`.
+    """
+    client.existing_peers[TEAM_KIND, "members"] = [*current, *(f"id-{name}" for name in KEPT_PEERS)]
+    client.peer_hfids = {f"id-{name}": [name] for name in KEPT_PEERS}
+    return make_operation(
+        kind=TEAM_KIND,
+        action=action,
+        identity={"name": "team-a"},
+        payload={"name": "team-a"},
+        relationships=[_members([*KEPT_PEERS, *names])],
+    )
+
+
 def test_an_adr_0074_update_sends_its_deltas_after_its_confirmed_update_through_the_raw_request() -> None:
-    """Research R5: the current peers were read for the owner, so `members` is a delta after the `Update`."""
+    """Research R5: the current peers of a large update are read, so `members` is a delta after the `Update`."""
     client = RecordingClient()
-    client.existing_peers[TEAM_KIND, "members"] = ["tag-id-1", "tag-id-2"]
     adapter, transport, peers = adapter_with(client, owner=OWNER_ID)
     peers.remember(TAG_KIND, {"name": "tag-b"}, "tag-id-2")
     peers.remember(TAG_KIND, {"name": "tag-c"}, "tag-id-3")
-    operation = make_operation(
-        kind=TEAM_KIND,
-        action="update",
-        identity={"name": "team-a"},
-        payload={"name": "team-a"},
-        relationships=[_members(["tag-b", "tag-c"])],
-    )
+    operation = _large_team(client, ["tag-b", "tag-c"], current=["tag-id-1", "tag-id-2"])
     write = prepare(adapter, operation, peers, 3)
 
     outcome = adapter.send_planned_group([write], threading.Event())
 
     assert [delta.field for delta in write.deltas] == ["members"]
-    assert not write.alone, "Peers read only because an owner is set: the update stays in a group."
+    assert write.alone
     assert len(transport.requests) == 3
     assert f"m0: {TEAM_KIND}Update(" in transport.queries[0]
     assert rendered_relationship_ids(transport.queries[0], "members") is None, "The `Update` leaves `members` out."
@@ -336,7 +349,7 @@ def test_an_adr_0074_update_sends_its_deltas_after_its_confirmed_update_through_
     assert "RelationshipAdd(" in transport.queries[2]
     added = transport.requests[2]["payload"]["variables"]["data"]["nodes"]
     assert [edge["id"] for edge in added] == ["tag-id-3"]
-    assert added[0]["_relation__owner"] == OWNER_ID
+    assert "_relation__owner" not in added[0], "An update sends no owner."
     assert all(request["headers"]["X-Infrahub-Tracker"].startswith("mutation-") for request in transport.requests)
     assert outcome.confirmed == {3: "id-m0"}
 
@@ -344,17 +357,10 @@ def test_an_adr_0074_update_sends_its_deltas_after_its_confirmed_update_through_
 def test_a_failed_delta_takes_back_the_confirmation_and_records_the_operation_as_maybe_written() -> None:
     """Research R5: a delta answered with an error makes the operation failed with `wrote = None`."""
     client = RecordingClient()
-    client.existing_peers[TEAM_KIND, "members"] = ["tag-id-1"]
     refused_delta = {"data": None, "errors": [{"message": "Relationship refused"}]}
     adapter, transport, peers = adapter_with(client, MutationTransport(None, refused_delta), owner=OWNER_ID)
     peers.remember(TAG_KIND, {"name": "tag-c"}, "tag-id-3")
-    operation = make_operation(
-        kind=TEAM_KIND,
-        action="update",
-        identity={"name": "team-a"},
-        payload={"name": "team-a"},
-        relationships=[_members(["tag-c"])],
-    )
+    operation = _large_team(client, ["tag-c"], current=["tag-id-1"])
 
     outcome = adapter.send_planned_group([prepare(adapter, operation, peers, 5)], threading.Event())
 
@@ -388,16 +394,9 @@ def test_a_delta_answer_the_adapter_cannot_confirm_is_refused_on_infrahub_sdk_1_
 ) -> None:
     """The adapter builds these errors with the arguments that infrahub-sdk 1.23.x accepts, so no `TypeError`."""
     client = RecordingClient()
-    client.existing_peers[TEAM_KIND, "members"] = ["tag-id-1"]
     adapter, _transport, peers = adapter_with(client, MutationTransport(None, delta_answer), owner=OWNER_ID)
     peers.remember(TAG_KIND, {"name": "tag-c"}, "tag-id-3")
-    operation = make_operation(
-        kind=TEAM_KIND,
-        action="update",
-        identity={"name": "team-a"},
-        payload={"name": "team-a"},
-        relationships=[_members(["tag-c"])],
-    )
+    operation = _large_team(client, ["tag-c"], current=["tag-id-1"])
 
     with patch("infrahub_sync.adapters.infrahub.GraphQLError", Sdk123GraphQLError):
         outcome = adapter.send_planned_group([prepare(adapter, operation, peers, 5)], threading.Event())
@@ -976,16 +975,9 @@ def test_the_stop_signal_during_the_wait_before_a_resend_sends_nothing_more() ->
 def test_a_shed_http_429_on_a_delta_page_is_sent_again() -> None:
     """Research R8: each delta page is a mutation request too, and a shed answer to it is sent again."""
     client = RecordingClient()
-    client.existing_peers[TEAM_KIND, "members"] = ["tag-id-1"]
     adapter, transport, peers = adapter_with(client, MutationTransport(None, _shed("0")), owner=OWNER_ID)
     peers.remember(TAG_KIND, {"name": "tag-c"}, "tag-id-3")
-    operation = make_operation(
-        kind=TEAM_KIND,
-        action="update",
-        identity={"name": "team-a"},
-        payload={"name": "team-a"},
-        relationships=[_members(["tag-c"])],
-    )
+    operation = _large_team(client, ["tag-c"], current=["tag-id-1"])
 
     outcome = adapter.send_planned_group([prepare(adapter, operation, peers, 5)], RecordingStop())
 
@@ -998,16 +990,9 @@ def test_a_shed_http_429_on_a_delta_page_is_sent_again() -> None:
 
 def test_the_stop_signal_during_the_wait_before_a_delta_resend_leaves_the_update_unconfirmed() -> None:
     client = RecordingClient()
-    client.existing_peers[TEAM_KIND, "members"] = ["tag-id-1"]
     adapter, transport, peers = adapter_with(client, MutationTransport(None, _shed("5")), owner=OWNER_ID)
     peers.remember(TAG_KIND, {"name": "tag-c"}, "tag-id-3")
-    operation = make_operation(
-        kind=TEAM_KIND,
-        action="update",
-        identity={"name": "team-a"},
-        payload={"name": "team-a"},
-        relationships=[_members(["tag-c"])],
-    )
+    operation = _large_team(client, ["tag-c"], current=["tag-id-1"])
 
     outcome = adapter.send_planned_group([prepare(adapter, operation, peers, 5)], RecordingStop(set_on_wait=True))
 
@@ -1018,17 +1003,10 @@ def test_the_stop_signal_during_the_wait_before_a_delta_resend_leaves_the_update
 def test_the_messages_of_an_answer_never_hold_the_requests_variables() -> None:
     """A delta page carries variables; Infrahub's error and every message stay free of them."""
     client = RecordingClient()
-    client.existing_peers[TEAM_KIND, "members"] = ["tag-id-1"]
     refused_delta = {"data": None, "errors": [{"message": "Relationship refused"}]}
     adapter, transport, peers = adapter_with(client, MutationTransport(None, refused_delta), owner=OWNER_ID)
     peers.remember(TAG_KIND, {"name": "tag-c"}, "tag-id-3")
-    operation = make_operation(
-        kind=TEAM_KIND,
-        action="update",
-        identity={"name": "team-a"},
-        payload={"name": "team-a"},
-        relationships=[_members(["tag-c"])],
-    )
+    operation = _large_team(client, ["tag-c"], current=["tag-id-1"])
 
     outcome = adapter.send_planned_group([prepare(adapter, operation, peers, 5)], RecordingStop())
 
@@ -1349,19 +1327,13 @@ def test_the_read_asks_for_the_key_values_only_and_their_properties() -> None:
     assert set(read["exclude"]) == {"description", "comment"}
 
 
-def test_a_found_create_with_an_owner_puts_it_only_on_the_edges_it_adds_and_sends_the_adr_0074_delta() -> None:
+def test_a_found_create_sends_no_owner_and_sends_the_adr_0074_delta() -> None:
     """Independent review E2: a found create is prepared as an update, with the current-peer read and delta."""
     client = RecordingClient()
-    client.existing_peers[TEAM_KIND, "members"] = ["tag-id-1", "tag-id-2"]
     adapter, transport, peers = adapter_with(client, owner=OWNER_ID)
     peers.remember(TAG_KIND, {"name": "tag-b"}, "tag-id-2")
     peers.remember(TAG_KIND, {"name": "tag-c"}, "tag-id-3")
-    operation = make_operation(
-        kind=TEAM_KIND,
-        identity={"name": "team-a"},
-        payload={"name": "team-a"},
-        relationships=[_members(["tag-b", "tag-c"])],
-    )
+    operation = _large_team(client, ["tag-b", "tag-c"], current=["tag-id-1", "tag-id-2"], action="create")
 
     write = prepare(adapter, operation, peers, 3, existing_id="found-team-1")
     outcome = adapter.send_planned_group([write], threading.Event())
@@ -1372,7 +1344,7 @@ def test_a_found_create_with_an_owner_puts_it_only_on_the_edges_it_adds_and_send
     assert "owner:" not in transport.queries[0], "No owner on the values of a found create."
     added = transport.requests[-1]["payload"]["variables"]["data"]["nodes"]
     assert [edge["id"] for edge in added] == ["tag-id-3"]
-    assert added[0]["_relation__owner"] == OWNER_ID
+    assert "_relation__owner" not in added[0]
     assert outcome.confirmed == {3: "id-m0"}
 
 
@@ -1585,7 +1557,6 @@ def test_a_transient_resend_refused_otherwise_is_refused_with_its_new_message() 
 
 def test_a_confirmed_update_resent_after_a_transient_error_sends_its_deltas_once() -> None:
     client = RecordingClient()
-    client.existing_peers[TEAM_KIND, "members"] = ["tag-id-1", "tag-id-2"]
     answer = {
         "data": {"m0": None},
         "errors": [{"message": OUTDATED, "path": ["m0"], "extensions": {"code": "UNDEFINED_ERROR"}}],
@@ -1593,13 +1564,7 @@ def test_a_confirmed_update_resent_after_a_transient_error_sends_its_deltas_once
     adapter, transport, peers = adapter_with(client, MutationTransport(answer), owner=OWNER_ID)
     peers.remember(TAG_KIND, {"name": "tag-b"}, "tag-id-2")
     peers.remember(TAG_KIND, {"name": "tag-c"}, "tag-id-3")
-    operation = make_operation(
-        kind=TEAM_KIND,
-        action="update",
-        identity={"name": "team-a"},
-        payload={"name": "team-a"},
-        relationships=[_members(["tag-b", "tag-c"])],
-    )
+    operation = _large_team(client, ["tag-b", "tag-c"], current=["tag-id-1", "tag-id-2"])
     write = prepare(adapter, operation, peers, 0)
     assert [delta.field for delta in write.deltas] == ["members"]
 

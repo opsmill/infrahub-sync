@@ -71,7 +71,9 @@ For some failures the record names a cause that you can act on:
 - Infrahub refused a request with HTTP 403. The cause names the permission that the import account needs.
 - Infrahub refused the token with HTTP 401.
 - The `source` or `owner` setting names a node that does not exist in the destination.
+- The `owner` setting names a repository. See [The owner is a repository](../integrations/infrahub.mdx#the-owner-is-a-repository).
 - The saved plan records no import account, or the apply runs with a different import account than the plan. The cause names both accounts.
+- The GraphQL schema of Infrahub does not say in which form it takes a relationship. The run stopped before it wrote any node. The `hint:` line says to check the destination `url` and the Infrahub version. See [The form of a relationship cannot be read](../integrations/infrahub.mdx#the-form-of-a-relationship-cannot-be-read).
 - The destination branch does not exist. The `hint:` line says to create it or to start the sync with `--branch <existing branch>`.
 - The destination schema changed since the plan was made, or the saved plan has a format version that this release does not support. The `hint:` line says to create a new plan.
 
@@ -142,7 +144,7 @@ The `resumable:` line of `runs show` decides which recovery you can use. The pha
 | A change failed, and Infrahub Sync knows that it did not write, for example because a check refused the apply before it wrote | `apply-failed` (`sync-failed` for a `sync`), outcome `failed` | You cannot resume the sync. Remove the cause, create a new plan, review it and apply it. |
 | A change failed and Infrahub Sync cannot tell whether it wrote, for example because the destination rejected it or the connection broke during the write | `apply-interrupted` (`sync-interrupted` for a `sync`, `resume-interrupted` for a resume), outcome `ambiguous` | Verify, then resume the sync. |
 | The worker stopped, or you cancelled the sync while it was writing | `interrupted`, outcome `ambiguous` | Verify, then resume the sync. |
-| A `sync` stopped while it was planning, so it saved no plan | Nothing was written, and `runs show` prints `resumable: no` | Start a new `plan` or `sync`. |
+| A `sync` stopped while it was planning, so it saved no plan | No node was written, and `runs show` prints `resumable: no` | Start a new `plan` or `sync`. |
 
 In the first case, the new plan compares the source with what the destination holds now, so it holds only what is still missing or different. See [Create, review and apply a plan](../plan-and-apply/create-review-apply.mdx). A resume that fails before its first write keeps the sync resumable: `runs show` prints `resumable: yes` and you verify and resume again.
 

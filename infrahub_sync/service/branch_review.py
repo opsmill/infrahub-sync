@@ -37,6 +37,7 @@ from infrahub_sdk.exceptions import URLNotFoundError
 
 from infrahub_sync.adapters.infrahub import infrahub_sdk_config, resolved_endpoint
 from infrahub_sync.configuration.credentials import CredentialConfigurationError, select_runtime_credential
+from infrahub_sync.infrahub_relationship_input import RelationshipInputUnreadableError, takes_relationship_objects
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -74,9 +75,14 @@ _PROPOSED_CHANGE_READ = (
     "query SyncProposedChangeRead($id: ID!) { CoreProposedChange(ids: [$id]) "
     "{ edges { node { id state { value } approved_by { edges { node { id } } } } } } }"
 )
+# Infrahub 1.12 accepts only the first of these two documents, and Infrahub 1.13 only the second.
 _CHANGE_COMMENT_CREATE = (
     "mutation SyncChangeCommentCreate($text: String!, $change: String!) "
     "{ CoreChangeCommentCreate(data: {text: {value: $text}, change: {id: $change}}) { ok } }"
+)
+_CHANGE_COMMENT_CREATE_WITH_OBJECT = (
+    "mutation SyncChangeCommentCreate($text: String!, $change: String!) "
+    "{ CoreChangeCommentCreate(data: {text: {value: $text}, change: {peer: {id: $change}}}) { ok } }"
 )
 # Closing is an update of the state: Infrahub has no close mutation (`proposed_change.py:147-227`).
 _PROPOSED_CHANGE_CLOSE = (
@@ -367,6 +373,10 @@ def close_proposed_change(client: InfrahubClientSync, proposed_change_id: str, c
     open. Only an open proposed change with no approver gets the comment and then the state
     `closed`. `closed`, `canceled` and `merged` count as done. `merging`, and `approved` (a person
     approved it while the run was writing), are kept (FR-021).
+
+    Infrahub 1.12 and 1.13 take the proposed change of a comment in two different forms, so it asks
+    Infrahub for the form before the comment. Without that answer it writes neither the comment nor
+    the state, and raises `ProposedChangeCloseFailedError`, as for each other failure.
     """
     try:
         state = read_proposed_change(client, proposed_change_id)
@@ -376,8 +386,12 @@ def close_proposed_change(client: InfrahubClientSync, proposed_change_id: str, c
         logger.info("branch_review.proposed_change_not_closed", proposed_change_id=proposed_change_id, state=state)
         return CloseResult(state=state, closed_now=False)
     try:
+        takes_objects = takes_relationship_objects(client)
+    except (*_REQUEST_ERRORS, RelationshipInputUnreadableError) as exc:
+        raise ProposedChangeCloseFailedError from exc
+    try:
         commented = client.execute_graphql(
-            query=_CHANGE_COMMENT_CREATE,
+            query=_CHANGE_COMMENT_CREATE_WITH_OBJECT if takes_objects else _CHANGE_COMMENT_CREATE,
             variables={"text": comment, "change": proposed_change_id},
             tracker="sync-change-comment-create",
         )

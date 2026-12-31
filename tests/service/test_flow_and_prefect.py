@@ -1773,6 +1773,61 @@ def test_a_plan_records_a_missing_named_node_with_its_cause_and_next_action(
 
 
 @pytest.mark.usefixtures("_claimed_worker_execution")
+@pytest.mark.parametrize("stage", ["plan", "apply"])
+def test_a_stage_records_an_unreadable_relationship_form_with_its_cause_and_next_action(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, stage: str
+) -> None:
+    """The cause says that the stage wrote no node, and the next action names what to check."""
+    from infrahub_sync.infrahub_relationship_input import RelationshipInputUnreadableError
+
+    refusal = RelationshipInputUnreadableError()
+    if stage == "plan":
+        failure = _plan_load_failure(tmp_path, resolve=refusal)
+        stored = _record_plan_failure(monkeypatch, tmp_path, "run-plan-relationship-form", failure, known=True)
+    else:
+        stored = _record_apply_failure(monkeypatch, tmp_path, "run-apply-relationship-form", refusal, known=True)
+
+    evidence = stored.results[f"{stage}_failure"]
+    assert evidence["failure_type"] == "destination_schema_unavailable"
+    assert evidence["system"] == {"role": "destination", "adapter": "infrahub"}
+    assert evidence["cause"] == (
+        "Infrahub did not say in which form it takes the peers of a relationship: its GraphQL schema has no field "
+        "`members` in the type `CoreStandardGroupCreateInput`, or the field is neither a list nor an input object. "
+        "Infrahub Sync cannot write relationships without this answer. "
+        "This stage stopped before it wrote any node to the destination."
+    )
+    assert evidence["next_action"] == (
+        "Check that the destination `url` points to an Infrahub server of a version that Infrahub Sync supports, "
+        "then start the run again."
+    )
+
+
+@pytest.mark.usefixtures("_claimed_worker_execution")
+@pytest.mark.parametrize("stage", ["plan", "apply"])
+def test_a_stage_records_a_repository_as_the_owner_with_its_cause_and_next_action(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, stage: str
+) -> None:
+    """A configuration registered before the rule is refused when a stage builds its destination adapter."""
+    from infrahub_sync.adapters.infrahub import require_lineage_settings
+    from infrahub_sync.plan.errors import InfrahubLineageSettingsError
+
+    with pytest.raises(InfrahubLineageSettingsError) as refused:
+        require_lineage_settings({"owner": {"kind": "CoreRepository", "name": "inventory"}})
+    failure = ValueError("Error initializing InfrahubAdapter")
+    failure.__cause__ = refused.value
+
+    record = _record_plan_failure if stage == "plan" else _record_apply_failure
+    stored = record(monkeypatch, tmp_path, f"run-{stage}-repository-owner", failure, known=True)
+
+    evidence = stored.results[f"{stage}_failure"]
+    assert evidence["failure_type"] == "lineage_refused"
+    assert evidence["cause"] == (
+        "`owner` kind `CoreRepository` is not one of the allowed kinds: CoreAccount, CoreAccountGroup"
+    )
+    assert evidence["next_action"] == InfrahubLineageSettingsError.next_action
+
+
+@pytest.mark.usefixtures("_claimed_worker_execution")
 def test_an_apply_records_an_account_mismatch_with_both_accounts_and_its_next_action(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

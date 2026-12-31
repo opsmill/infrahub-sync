@@ -1,6 +1,6 @@
 # 75. A planned write is a Create or an Update, sent in groups
 
-**Status**: Accepted
+**Status**: Accepted; amended by [ADR 0078](0078-an-import-writes-the-relationship-form-that-the-server-takes.md)
 **Date**: 2026-12-15, amended 2026-12-23 (see [Amendment, 2026-12-23](#amendment-2026-12-23-a-small-tier-is-shared-between-the-requests))
 **Source**: `dev/specs/039-v3-grouped-writes/` (spec D2, D5, D6, D9, D13, D14, D15, D16; research R1, R4, R8, R10, R11).
 Supersedes [ADR 0012](0012-the-convergent-upsert-is-the-replace-set-write.md); amends
@@ -172,3 +172,14 @@ of 20 and a group of 5, so three of the five requests were not used while the ap
 A simulation that runs the grouped apply against a modelled Infrahub gives 6.4 s instead of 10.0 s for the
 92 changes of tier M, and no difference for its first sync (120.5 s and 120.6 s). The simulation is
 not in the repository.
+
+## Amendment, 2026-12-31: the relationships have the form that the server takes
+
+[ADR 0078](0078-an-import-writes-the-relationship-form-that-the-server-takes.md): Infrahub 1.12 takes a relationship of a
+`<Kind>Create` or a `<Kind>Update` as its peers, and Infrahub 1.13 takes it as an object that holds the peers. Infrahub
+Sync asks the server which form it takes before it writes any node. For Infrahub 1.13, it changes the relationships in
+the input that `_generate_input_data` rendered, after the checks that read that input. An emptied one-peer relationship is
+then sent as `{peer: null}`, and an emptied peer list as `{peers: []}`.
+
+A create that a resume sends as `<Kind>Update` carries no owner, as every other update. The body above is unchanged. The
+five private SDK calls stay the same.

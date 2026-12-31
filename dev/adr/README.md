@@ -95,9 +95,9 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   — why `TestInfrahubSyncDocker` inherits `TestInfrahubDocker`, and why the `prefect` and
   `prefect-client` pins must name one version.
 - [0031 — An import writes as the account of its token, and sets an owner only on values it creates](0031-an-import-writes-as-the-account-of-its-token.md)
-  — why the import account comes from the API token, why a missing named source or owner stops
-  the run, why an apply refuses a plan made with another account, and why an update sets the
-  owner only on the relationship edges it adds.
+  — **amended by 0078** — why the import account comes from the API token, why a missing named source or owner stops
+  the run, why an apply refuses a plan made with another account, and why an update never changes an
+  existing owner.
 - [0032 — The run, configuration and version lists page with a cursor and read only the product store](0032-run-and-configuration-lists-page-with-a-cursor.md)
   — why the three lists page by position in a fixed order and not by offset, why a cursor is
   valid only for its list and filters, and why every value a list shows or filters on is stored
@@ -268,9 +268,9 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
 - [0074 — A large relationship update is written as a delta](0074-a-large-relationship-update-is-written-as-a-delta.md)
   — why an update whose node's current peers were read writes each cardinality-many relationship
   with `RelationshipRemove` and `RelationshipAdd` instead of the full peer list, and what changes
-  for events, permissions and a partial write. Partly amends 0012. **Amended by 0075.**
+  for events, permissions and a partial write. Partly amends 0012. **Amended by 0075 and 0078.**
 - [0075 — A planned write is a Create or an Update, sent in groups](0075-a-planned-write-is-a-create-or-an-update-sent-in-groups.md)
-  — why a planned create is sent as `<Kind>Create` and an update as `<Kind>Update`, in groups of aliased
+  — **amended by 0078** — why a planned create is sent as `<Kind>Create` and an update as `<Kind>Update`, in groups of aliased
   mutations; how a resume checks each create and the source of a node it finds; which HTTP 429 answers are
   sent again and how long a group can wait; the private SDK calls; and the reading of constitution principle I
   that the product owner confirmed. Its amendment of 2026-12-23 divides a small write tier between the parallel
@@ -279,6 +279,10 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   — why the Sync API answers the next destination check of an account with `429 destination-check-limit`, why the
   limit is on the checks that have not ended and not on how often they start, why it applies to each account and
   not to the whole site, and until when a check counts. Amends 0072.
+- [0078 — An import writes relationships in the form that the Infrahub server takes, and sets an owner only at a create](0078-an-import-writes-the-relationship-form-that-the-server-takes.md)
+  — why Infrahub Sync asks the server which form of a relationship it takes, once in each plan and each apply, why it
+  changes the form itself and does not require an SDK version that is not released, why an update sends no owner on
+  Infrahub 1.12 and 1.13, and why a repository cannot be an owner. Amends 0031, 0074 and 0075.
 
 ## Related
 

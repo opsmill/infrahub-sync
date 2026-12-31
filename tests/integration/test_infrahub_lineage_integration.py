@@ -26,7 +26,7 @@ They cover:
   another account's token;
 - a `source` setting naming a group, an account or a repository, and the permission each
   lookup needs;
-- the `owner` setting: set on created values and added edges only;
+- the `owner` setting: set on the values of created nodes only;
 - a named node that does not exist, which stops the plan and the apply;
 - who last changed each value a plan updates;
 - the `protect` setting, and values written before this release;
@@ -88,6 +88,7 @@ from infrahub_sync.cli import NOT_RECORDED, app
 from infrahub_sync.configuration import CredentialConfigurationError, validate_configuration_credentials
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 from infrahub_sync.infrahub_errors import classify_infrahub_error
+from infrahub_sync.infrahub_relationship_input import takes_relationship_objects
 from infrahub_sync.plan.errors import ImportAccountMismatchError, OperationApplyFailedError
 from infrahub_sync.plan.review import read_saved_plan
 from infrahub_sync.potenda import Potenda
@@ -679,12 +680,30 @@ def _value_lineage(attribute: object) -> dict[str, Any]:
     }
 
 
+def _related(
+    admin: InfrahubClientSync, peers: dict[str, Any] | list[dict[str, Any]], *, owner: str | None = None
+) -> Any:  # noqa: ANN401 - the input of a relationship is an object or a list
+    """A relationship of a mutation written by hand, in the form that this Infrahub takes.
+
+    From Infrahub 1.13 it is an object with its peers and its owners; before, the peers
+    themselves, each with the owner of its edge.
+    """
+    if takes_relationship_objects(admin):
+        related: dict[str, Any] = {"peers": peers} if isinstance(peers, list) else {"peer": peers}
+        return related if owner is None else {**related, "owners": [{"id": owner}]}
+    if owner is None:
+        return peers
+    edges = [{**peer, "_relation__owner": owner} for peer in ([peers] if isinstance(peers, dict) else peers)]
+    return edges if isinstance(peers, list) else edges[0]
+
+
 # The SDK 1.23.2 node of a cardinality-many relationship read with `property=True` leaves each
 # peer's `source` and `owner` unset, so the edge properties are read with a query of their own.
+# From Infrahub 1.13 the relationship has the owners, and the `owner` of an edge is always null.
 _EDGE_PROPERTIES_QUERY = """
 query EdgeProperties($name: String!) {
   TestLineageDevice(name__value: $name) {
-    edges { node { tags { edges { node { id } properties { source { id } owner { id } is_protected } } } } }
+    edges { node { tags { %s edges { node { id } properties { source { id } %s is_protected } } } } }
   }
 }
 """
@@ -693,18 +712,26 @@ query EdgeProperties($name: String!) {
 def _edge_lineage(admin: InfrahubClientSync, device_name: str, branch: str) -> dict[str, dict[str, Any]]:
     """The source id, owner id and protection of each `tags` edge of the device, by peer id.
 
-    Infrahub returns `is_protected` as `null` on an edge written without the flag, which is
-    read as not protected.
+    From Infrahub 1.13, each edge is given the owner that the relationship itself has. Infrahub
+    returns `is_protected` as `null` on an edge written without the flag, which is read as not
+    protected.
     """
-    data = admin.execute_graphql(query=_EDGE_PROPERTIES_QUERY, variables={"name": device_name}, branch_name=branch)
+    has_owners = takes_relationship_objects(admin)
+    query = _EDGE_PROPERTIES_QUERY % (("ownership { state owners { id } }", "") if has_owners else ("", "owner { id }"))
+    data = admin.execute_graphql(query=query, variables={"name": device_name}, branch_name=branch)
     devices = data[DEVICE_KIND]["edges"]
     assert len(devices) == 1, f"Expected one device named {device_name!r}, read back {len(devices)}."
+    tags = devices[0]["node"][TAGS_RELATIONSHIP]
+    own_owner: str | None = None
+    if has_owners and tags["ownership"]["state"] == "OWNERS":
+        [owner] = tags["ownership"]["owners"]
+        own_owner = owner["id"]
     lineage: dict[str, dict[str, Any]] = {}
-    for edge in devices[0]["node"][TAGS_RELATIONSHIP]["edges"]:
+    for edge in tags["edges"]:
         properties = edge["properties"]
         lineage[edge["node"]["id"]] = {
             "source": (properties.get("source") or {}).get("id"),
-            "owner": (properties.get("owner") or {}).get("id"),
+            "owner": own_owner if has_owners else (properties.get("owner") or {}).get("id"),
             "protected": bool(properties.get("is_protected")),
         }
     return lineage
@@ -937,25 +964,24 @@ def test_a_missing_permission_is_recorded_as_a_missing_permission(
     )
 
 
-_SET_OWNER_BY_HAND = """
-mutation SetOwnerByHand($device: String!, $serial: String!, $tag: String!, $owner: String!) {
-  TestLineageDeviceUpdate(data: {
-    id: $device, serial: {value: $serial, owner: $owner}, tags: [{id: $tag, _relation__owner: $owner}]
-  }) { ok }
+_UPDATE_DEVICE_BY_HAND = """
+mutation UpdateDeviceByHand($data: TestLineageDeviceUpdateInput!) {
+  TestLineageDeviceUpdate(data: $data) { ok }
 }
 """
 
 
 def _set_owner_by_hand(lineage: LineageBranch, *, device: InfrahubNodeSync, tag_id: str, owner: NamedNode) -> None:
-    """Make `owner` the owner of the device's serial and of its edge to `tag_id`, as a person does by hand.
+    """Make `owner` the owner of the device's serial and of its `tags`, as a person does by hand.
 
-    The device has only that edge at this point, so the list sent keeps its peers as they are.
+    The device has only the edge to `tag_id` at this point, so the list sent keeps its peers as they are.
     """
-    lineage.admin.execute_graphql(
-        query=_SET_OWNER_BY_HAND,
-        variables={"device": device.id, "serial": _attribute(device, "serial").value, "tag": tag_id, "owner": owner.id},
-        branch_name=lineage.branch,
-    )
+    data = {
+        "id": device.id,
+        "serial": {"value": _attribute(device, "serial").value, "owner": owner.id},
+        "tags": _related(lineage.admin, [{"id": tag_id}], owner=owner.id),
+    }
+    lineage.admin.execute_graphql(query=_UPDATE_DEVICE_BY_HAND, variables={"data": data}, branch_name=lineage.branch)
 
 
 class SourceNotRead:
@@ -982,20 +1008,20 @@ def plan_loads(destination: InfrahubAdapter, source: SourceNotRead) -> None:
     engine.load_both_sides()
 
 
-def test_owner_is_set_on_created_values_and_on_added_edges_only(
+def test_owner_is_set_on_the_values_of_created_nodes_only(
     lineage_branch: LineageBranch,
     account_factory: AccountFactory,
     named_nodes: Callable[..., NamedNode],
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """The owner goes on every value an apply creates, and on the edges an update adds only.
+    """The owner goes on every value of a node an apply creates, and an update sends none.
 
     A first apply creates two tags and a device that refers to the first tag: every value it
-    creates has the named group as owner. A person then gives the device's serial and its edge
-    to the first tag another owner. A second apply updates the serial and adds the second tag:
-    the serial and the first edge keep the owner the person set, and only the added edge gets
-    the named group.
+    creates has the named group as owner. A person then gives the device's serial and its `tags`
+    another owner. A second apply updates the serial and adds the second tag: the serial and the
+    first edge keep the owner the person set, and the added edge does not get the named group.
+    From Infrahub 1.13 the owner of `tags` covers the added edge too; before, that edge has none.
     """
     account = account_factory(OWNER_IMPORT_PERMISSIONS)
     team = named_nodes()
@@ -1059,10 +1085,10 @@ def test_owner_is_set_on_created_values_and_on_added_edges_only(
         "device.name": team.id,
         "device.serial": by_hand.id,
         f"device.tags -> {first_tag_id}": by_hand.id,
-        f"device.tags -> {second_tag_id}": team.id,
+        f"device.tags -> {second_tag_id}": by_hand.id if takes_relationship_objects(admin) else None,
     }, (
-        f"The second apply must keep each value's owner and give only the added edge the group "
-        f"{team.name!r} ({team.id}); the owner given by hand is {by_hand.name!r} ({by_hand.id})."
+        f"The second apply must keep each value's owner and send the group {team.name!r} ({team.id}) for none; "
+        f"the owner given by hand is {by_hand.name!r} ({by_hand.id})."
     )
 
 
@@ -1331,14 +1357,6 @@ def _save_scenario_three_creates(tmp_path: Path, planning: InfrahubAdapter, suff
     return SavedPlan(run_dir=run_dir, run_id=run_id, tag_names=tag_names, device_name=f"lineage-device-{suffix}")
 
 
-_EDIT_BY_HAND = """
-mutation EditByHand($device: String!, $description: String!, $primary: String!) {
-  TestLineageDeviceUpdate(data: {id: $device, description: {value: $description}, primary_tag: {id: $primary}}) {
-    ok
-  }
-}
-"""
-
 _ADD_TAG_BY_HAND = """
 mutation AddTagByHand($device: String!, $tag: String!) {
   RelationshipAdd(data: {id: $device, name: "tags", nodes: [{id: $tag}]}) { ok }
@@ -1363,11 +1381,12 @@ query LastChanges($name: String!) {
 def _edit_by_hand(lineage: LineageBranch, editor: ImportAccount, *, device_id: str, tag_id: str) -> None:
     """As the editor: change the description, set `primary_tag` to the tag, and add the tag to `tags`."""
     client = _make_client(lineage.address, editor.token, branch=lineage.branch)
-    client.execute_graphql(
-        query=_EDIT_BY_HAND,
-        variables={"device": device_id, "description": "changed by the editor", "primary": tag_id},
-        branch_name=lineage.branch,
-    )
+    data = {
+        "id": device_id,
+        "description": {"value": "changed by the editor"},
+        "primary_tag": _related(lineage.admin, {"id": tag_id}),
+    }
+    client.execute_graphql(query=_UPDATE_DEVICE_BY_HAND, variables={"data": data}, branch_name=lineage.branch)
     client.execute_graphql(
         query=_ADD_TAG_BY_HAND, variables={"device": device_id, "tag": tag_id}, branch_name=lineage.branch
     )
@@ -1695,12 +1714,8 @@ mutation WriteBeforeThisRelease($tag: String!, $legacy: String!) {
 """
 
 _DEVICE_BEFORE_THIS_RELEASE = """
-mutation DeviceBeforeThisRelease($device: String!, $serial: String!, $legacy: String!, $tag_id: String!) {
-  TestLineageDeviceCreate(data: {
-    name: {value: $device, source: $legacy, owner: $legacy, is_protected: true}
-    serial: {value: $serial, source: $legacy, owner: $legacy, is_protected: true}
-    tags: [{id: $tag_id, _relation__source: $legacy, _relation__owner: $legacy, _relation__is_protected: true}]
-  }) { ok object { id } }
+mutation DeviceBeforeThisRelease($data: TestLineageDeviceCreateInput!) {
+  TestLineageDeviceCreate(data: $data) { ok object { id } }
 }
 """
 
@@ -1726,11 +1741,14 @@ def _write_before_this_release(lineage_branch: LineageBranch, legacy: ImportAcco
         branch_name=branch,
     )
     tag_id = tag["tag"]["object"]["id"]
-    device = admin.execute_graphql(
-        query=_DEVICE_BEFORE_THIS_RELEASE,
-        variables={"device": device_name, "serial": "serial-legacy", "legacy": legacy.id, "tag_id": tag_id},
-        branch_name=branch,
-    )
+    lineage = {"source": legacy.id, "owner": legacy.id, "is_protected": True}
+    edge = {"id": tag_id, "_relation__source": legacy.id, "_relation__is_protected": True}
+    data = {
+        "name": {"value": device_name, **lineage},
+        "serial": {"value": "serial-legacy", **lineage},
+        "tags": _related(admin, [edge], owner=legacy.id),
+    }
+    device = admin.execute_graphql(query=_DEVICE_BEFORE_THIS_RELEASE, variables={"data": data}, branch_name=branch)
     return ValuesBeforeThisRelease(
         tag_name=tag_name,
         tag_id=tag_id,

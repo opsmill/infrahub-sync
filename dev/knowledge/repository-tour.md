@@ -551,6 +551,10 @@ walks the cause chain, because a plan wraps every load failure in a `ValueError`
 `rejected_write()` reads the error code, node kind, attribute and message of a write that
 Infrahub rejected, for the `destination_rejected_write` failure record.
 
+`infrahub_sync/infrahub_relationship_input.py` asks Infrahub in which form it takes the relationships of a
+create or an update, and puts a rendered input in the form of Infrahub 1.13. See
+[The form of a relationship](planned-write-and-apply.md#the-form-of-a-relationship).
+
 ### Cache and incremental extraction
 
 [`infrahub_sync/cache/`][src-infrahub-sync-cache] persists a run's snapshots and drives incremental extraction:

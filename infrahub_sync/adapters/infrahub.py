@@ -67,10 +67,16 @@ from infrahub_sync.configuration.infrahub_write_settings import (
 )
 from infrahub_sync.generator import has_field
 from infrahub_sync.infrahub_errors import MAX_REJECTED_WRITE_MESSAGE, classify_infrahub_error, quotable_text
+from infrahub_sync.infrahub_relationship_input import (
+    owners_of_written_fields,
+    relationship_objects,
+    takes_relationship_objects,
+)
 from infrahub_sync.plan.canonical import canonical_json_bytes
 from infrahub_sync.plan.destination_check import DestinationNode, PlannedNodeRead, comparable_value, decimal_value
 from infrahub_sync.plan.errors import (
     ImportAccountMismatchError,
+    InfrahubLineageSettingsError,
     NamedLineageNodeNotFoundError,
     NullRelationshipValueError,
     PeerAmbiguousError,
@@ -1176,13 +1182,6 @@ def _unresolved_peer_identifiers(
     )
 
 
-class InfrahubLineageSettingsError(ValueError):
-    """The destination's `source`, `owner` or `protect` setting is refused.
-
-    The message lists one refusal per setting, each naming the setting.
-    """
-
-
 class ImportAccountUnreadableError(RuntimeError):
     """Infrahub answered the import account query without an account id."""
 
@@ -1218,12 +1217,17 @@ class ResolvedLineage:
 
     `source` is the named source node, or the import account when no source is named.
     `owner` is the named owner node, or `None` when no owner is named.
+    `relationship_objects` is the form in which the destination takes the relationships of a
+    create or an update, and so their owners: true from Infrahub 1.13
+    (`infrahub_sync.infrahub_relationship_input`). No plan records it, because the server can be
+    upgraded between the plan and the apply.
     """
 
     import_account: ImportAccount
     source: ResolvedLineageNode
     owner: ResolvedLineageNode | None
     protect: bool
+    relationship_objects: bool
 
     def plan_record(self) -> PlanLineageRecord:
         """The manifest's `lineage` field: the import account by name and id, source and owner by kind and name."""
@@ -1537,6 +1541,10 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         otherwise the apply is refused before any named node is read and before any write
         (FR-012). A plan passes no manifest.
 
+        The last read asks the destination in which form it takes relationships
+        (`takes_relationship_objects`). When it fails, the plan or the apply is refused before any
+        node is written.
+
         The server version is read by `resolve_metadata_read`, not here (the order is stated
         at `Potenda.load_both_sides`); this call resets `metadata_read` to false.
         """
@@ -1559,7 +1567,11 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         else:
             owner = self._resolve_named_lineage_node("owner", settings.owner)
         self.lineage = ResolvedLineage(
-            import_account=import_account, source=source, owner=owner, protect=settings.protect
+            import_account=import_account,
+            source=source,
+            owner=owner,
+            protect=settings.protect,
+            relationship_objects=takes_relationship_objects(self.client),
         )
         logger.info(
             "Resolved lineage: import account %s, source %s %s, owner %s",
@@ -1567,6 +1579,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
             source.kind,
             source.name,
             "none" if owner is None else f"{owner.kind} {owner.name}",
+            extra={"relationship_objects": self.lineage.relationship_objects},
         )
         self.metadata_read = False
         self.last_changes = {}
@@ -2666,13 +2679,15 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         errors, each before any write. The operation's peers are resolved, and an update whose
         current peers are read (ADR 0074) sends that read. The input is rendered from
         `_planned_write_node` and `_generate_input_data(exclude_hfid=True)`, from a node built as
-        new, so no unmapped optional one-peer relationship renders as `null` (FR-008).
+        new, so no unmapped optional one-peer relationship renders as `null` (FR-008). The last
+        change to the input, after every check of it, puts its relationships in the form that the
+        destination takes.
 
         The write is an `Update` by `known_id` when the operation is an update (its recorded
         destination id) or when `existing_id` is set (the node a resume found for a create);
-        otherwise a `Create`. A create with `existing_id` is prepared as an update: the owner goes
-        only on the edges it adds, and the current-peer read and delta of ADR 0074 apply
-        (FR-015). Its operation, and so its record entry, keeps the action `create`.
+        otherwise a `Create`. A create with `existing_id` is prepared as an update: it sends no
+        owner, and the current-peer read and delta of ADR 0074 apply (FR-015). Its operation, and
+        so its record entry, keeps the action `create`.
 
         `alone` marks an operation sent in a request of its own: a kind with file object support,
         an edge allocated from a resource pool, or at least `_LARGE_RELATIONSHIP_PEERS` peers of
@@ -2758,7 +2773,6 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         data: dict[str, Any] = dict(payload)
         references = list(operation.relationships or ())
         _refuse_partial_key_peer_filter(operation, self.schema)
-        owner_id = None if lineage.owner is None else lineage.owner.id
         # An emptied relationship adds no edge, so it needs no read of the current peers.
         written_references = [reference for reference in references if not reference.empties_one_peer]
         # Counted before the resolver's memo is filled, for creates and updates alike.
@@ -2768,7 +2782,6 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
             node_schema=node_schema,
             references=written_references,
             peers=peers,
-            owner_id=owner_id,
             known_id=known_id,
         )
         for reference in references:
@@ -2814,28 +2827,13 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         # `None` leaves the `is_protected` key out of the payload, so a value protected earlier
         # keeps its flag; the flag is sent only when the sync configuration turns `protect` on (FR-006).
         is_protected = True if lineage.protect else None
-        # The owner goes on every value a create writes. An update sends it on no attribute,
-        # so the server keeps the owner each value holds, including an empty one (FR-002);
-        # it goes only on the relationship edges the update adds, because an edge the update
-        # sends again keeps the owner it holds.
+        # The owner goes on every attribute and relationship a create writes. An update sends no
+        # owner, so the server keeps the owners that each value holds, including none.
+        owner_id = None if as_update or lineage.owner is None else lineage.owner.id
         create_data = self.client.schema.generate_payload_create(
-            schema=node_schema,
-            data=data,
-            source=source_id,
-            owner=None if as_update else owner_id,
-            is_protected=is_protected,
+            schema=node_schema, data=data, source=source_id, owner=owner_id, is_protected=is_protected
         )
-        if as_update and owner_id is not None and written_references:
-            self._set_owner_on_added_edges(
-                create_data=create_data,
-                operation=operation,
-                node_schema=node_schema,
-                references=written_references,
-                owner_id=owner_id,
-                current_node=current_node,
-                known_id=known_id,
-            )
-        pool_edge = _has_pool_edge(create_data, node_schema)
+        pool_relationships = _pool_relationships(create_data, node_schema)
         clear_lineage_on_pool_edges(create_data, node_schema)
         deltas = _relationship_deltas(references=written_references, create_data=create_data, current_node=current_node)
         node = self._planned_write_node(
@@ -2880,6 +2878,13 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
                 "upload_from_bytes() to provide file content before saving."
             )
             raise ValueError(msg)
+        if lineage.relationship_objects:
+            rendered_data = relationship_objects(rendered_data, node_schema)
+            if owner_id is not None:
+                rendered_data = owners_of_written_fields(
+                    rendered_data, node_schema, owner_id=owner_id, without_owners=pool_relationships
+                )
+            input_data["data"]["data"] = rendered_data
         # Built here, on the dispatching thread, so a worker thread finds them ready: the client of
         # mutation requests, and the values a refusal's message is redacted with (the registry of
         # the run's secrets is a context variable, which a worker thread does not inherit).
@@ -2894,9 +2899,9 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
             deltas=tuple(deltas),
             # A kind with file object support is refused above, so that case is not reached here
             # (research R5).
-            alone=large or pool_edge or node_schema.supports_file_object,
+            alone=large or bool(pool_relationships) or node_schema.supports_file_object,
             known_id=known_id,
-            transient_resend=not pool_edge
+            transient_resend=not pool_relationships
             and _PROFILES_RELATIONSHIP not in rendered_data
             and not _REREAD_AFTER_COMMIT_KINDS & {node_schema.kind, *node_schema.inherit_from},
         )
@@ -3331,9 +3336,9 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
 
         `RelationshipRemove` and `RelationshipAdd` change only the peers they name, so the peers
         the node keeps are not sent again. Each added edge carries the properties the upsert
-        would have sent for it: the source, the owner and the protection. Each page is sent
-        through the raw request of research R4, after a check of `stop`; returns `False` when
-        `stop` cut the pages short.
+        would have sent for it: the source and the protection. Each page is sent through the raw
+        request of research R4, after a check of `stop`; returns `False` when `stop` cut the pages
+        short.
 
         Raises:
             GraphQLError: Infrahub refused a page, or did not answer it with `ok`.
@@ -3368,7 +3373,6 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         node_schema: NodeSchemaAPI,
         references: Sequence[RelationshipReference],
         peers: PeerResolverProtocol,
-        owner_id: str | None,
         known_id: str | None,
     ) -> InfrahubNodeSync | _NotRead | None:
         """Fill the resolver's memo for the operation's peers with as few destination queries as possible.
@@ -3376,12 +3380,12 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         Only for the Infrahub resolver: a resolver of another destination adapter resolves each
         peer through `resolve`, as before.
 
-        An update by `known_id` (its recorded destination id, or the id a resume found) reads the node's current peers once when its
-        cardinality-many relationships hold at least `_LARGE_RELATIONSHIP_PEERS` peers that are
-        not resolved yet, on any kind of node, and also when an owner is set, because the owner
-        needs that read anyway. Each planned peer that is already a current peer is then
-        resolved from that read, so only the new peers are queried. The remaining peers of each
-        kind are resolved in batches (`PeerResolver.prime`).
+        An update by `known_id` (its recorded destination id, or the id a resume found) reads the
+        node's current peers once when its cardinality-many relationships hold at least
+        `_LARGE_RELATIONSHIP_PEERS` peers that are not resolved yet, on any kind of node. Each
+        planned peer that is already a current peer is then resolved from that read, so only the
+        new peers are queried. The remaining peers of each kind are resolved in batches
+        (`PeerResolver.prime`).
 
         Returns the node read, None when the read found no node, or `_NOT_READ`.
         """
@@ -3389,12 +3393,13 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
         if not isinstance(peers, PeerResolver):
             return current_node
         many = [reference for reference in references if reference.cardinality == "many"]
-        if known_id and references:
-            unresolved = sum(len(peers.pending(reference.peer_kind, reference.peers)) for reference in many)
-            if unresolved >= _LARGE_RELATIONSHIP_PEERS or owner_id is not None:
-                current_node = self._read_current_node(
-                    operation=operation, node_schema=node_schema, references=references, known_id=known_id
-                )
+        if known_id and _peers_to_resolve(many, peers) >= _LARGE_RELATIONSHIP_PEERS:
+            current_node = self._read_current_node(
+                kind=operation.kind,
+                node_schema=node_schema,
+                fields=[reference.field for reference in many],
+                known_id=known_id,
+            )
         if current_node is not None and not isinstance(current_node, _NotRead):
             for reference in many:
                 peers.match_current_peers(
@@ -3412,75 +3417,37 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
     def _read_current_node(
         self,
         *,
-        operation: PlannedOperation,
+        kind: str,
         node_schema: NodeSchemaAPI,
-        references: Sequence[RelationshipReference],
-        known_id: str | None,
+        fields: Sequence[str],
+        known_id: str,
     ) -> InfrahubNodeSync | None:
-        """Read the relationships an update writes from the destination node, and nothing else.
+        """Read the cardinality-many relationships `fields` of a destination node, and nothing else.
 
         One `client.get` by `known_id`. With `only`, each relationship comes with its peers
         as references (id, human-friendly ID and kind), and no attribute is selected. Without
         `only`, the request takes the shape `RelationshipManager.fetch()` uses: the
-        cardinality-many relationships are included and every attribute and every other
-        relationship is excluded; cardinality-one relationships come back without being
-        included, because the SDK selects every one that is not excluded. `None` when the node
-        does not exist: the `Update` by that id is then refused as a stale id.
+        relationships are included and every attribute and every other relationship is excluded.
+        `None` when the node does not exist: the `Update` by that id is then refused as a stale id.
         """
-        written = [reference.field for reference in references]
         selection: dict[str, Any]
         if _SDK_SUPPORTS_ONLY:
-            selection = {"only": list(dict.fromkeys(written))}
+            selection = {"only": list(dict.fromkeys(fields))}
         else:
             selection = {
-                "include": [reference.field for reference in references if reference.cardinality == "many"],
+                "include": list(fields),
                 "exclude": [
                     *node_schema.attribute_names,
-                    *(name for name in node_schema.relationship_names if name not in written),
+                    *(name for name in node_schema.relationship_names if name not in fields),
                 ],
             }
         return self.client.get(
-            kind=operation.kind,
+            kind=kind,
             id=known_id,
             populate_store=False,
             raise_when_missing=False,
             **selection,
         )
-
-    def _current_peer_ids(
-        self,
-        *,
-        operation: PlannedOperation,
-        node_schema: NodeSchemaAPI,
-        references: Sequence[RelationshipReference],
-        current_node: InfrahubNodeSync | _NotRead | None = None,
-        known_id: str | None = None,
-    ) -> dict[str, set[str]] | None:
-        """Return the peer ids the destination node has now, for each relationship the update writes.
-
-        Reads the node with `_read_current_node`, unless `current_node` holds that read already.
-        `None` when the node does not exist, and no edge is then treated as added.
-        """
-        node = (
-            self._read_current_node(
-                operation=operation,
-                node_schema=node_schema,
-                references=references,
-                known_id=known_id or operation.destination_id,
-            )
-            if isinstance(current_node, _NotRead)
-            else current_node
-        )
-        if node is None:
-            return None
-        current: dict[str, set[str]] = {}
-        for reference in references:
-            related = getattr(node, reference.field)
-            if reference.cardinality == "many":
-                current[reference.field] = set(related.peer_ids)
-            else:
-                current[reference.field] = {related.id} if related.id else set()
-        return current
 
     def read_planned_nodes(self, operations: Sequence[PlannedOperation]) -> dict[str, PlannedNodeRead]:
         """Read the destination node of each planned create and update, and write nothing (spec 016).
@@ -3603,43 +3570,6 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):  # pylint: disable=too-many-publi
                 elif matched:
                     ambiguous.add(operation_id)
         return found, ambiguous
-
-    def _set_owner_on_added_edges(
-        self,
-        *,
-        create_data: dict[str, Any],
-        operation: PlannedOperation,
-        node_schema: NodeSchemaAPI,
-        references: Sequence[RelationshipReference],
-        owner_id: str,
-        current_node: InfrahubNodeSync | _NotRead | None,
-        known_id: str | None = None,
-    ) -> None:
-        """Put the owner on the relationship edges an update adds, and on no other edge.
-
-        An edge is added when its peer is not among the node's current peers (cardinality
-        many), or differs from the current peer (cardinality one). Infrahub replaces an
-        existing edge's owner whenever one is sent, so every other edge is left without the
-        `owner` key and keeps the owner it has.
-        """
-        current = self._current_peer_ids(
-            operation=operation,
-            node_schema=node_schema,
-            references=references,
-            current_node=current_node,
-            known_id=known_id,
-        )
-        if current is None:
-            logger.debug(
-                "Owner not set on operation %s: the node %s was not found",
-                operation.operation_id,
-                known_id or operation.destination_id,
-            )
-            return
-        for reference in references:
-            for edge in _edge_inputs(create_data.get(reference.field)):
-                if isinstance(edge, dict) and edge.get("id") not in current[reference.field]:
-                    edge["owner"] = owner_id
 
     @staticmethod
     def _assert_identity_components_accounted_for(
@@ -4069,12 +3999,12 @@ def _peers_to_resolve(references: Sequence[RelationshipReference], peers: PeerRe
     return sum(len(reference.peers) for reference in many)
 
 
-def _has_pool_edge(create_data: Mapping[str, Any], node_schema: NodeSchemaAPI) -> bool:
-    """Whether a relationship edge of the input is allocated from a resource pool (the `from_pool` key)."""
-    return any(
-        isinstance(edge, dict) and "from_pool" in edge
+def _pool_relationships(create_data: Mapping[str, Any], node_schema: NodeSchemaAPI) -> frozenset[str]:
+    """The relationships of the input with an edge allocated from a resource pool (the `from_pool` key)."""
+    return frozenset(
+        name
         for name in node_schema.relationship_names
-        for edge in _edge_inputs(create_data.get(name))
+        if any(isinstance(edge, dict) and "from_pool" in edge for edge in _edge_inputs(create_data.get(name)))
     )
 
 
@@ -4105,7 +4035,7 @@ def _relationship_deltas(
         added = [
             {
                 "id": edge["id"],
-                **{f"_relation__{prop}": edge[prop] for prop in _LINEAGE_EDGE_PROPERTIES if prop in edge},
+                **{f"_relation__{prop}": edge[prop] for prop in ("source", "is_protected") if prop in edge},
             }
             for edge in edges
             if edge["id"] not in current
@@ -4372,7 +4302,7 @@ def _planned_read_selection(
 ) -> tuple[list[str], list[str]]:
     """The relationships to include and the fields to exclude, so a read selects only what it compares.
 
-    Only the fields the operations write and the key components, as `_current_peer_ids` does.
+    Only the fields the operations write and the key components.
     """
     needed = {name for name, _ in components}
     for operation in operations:

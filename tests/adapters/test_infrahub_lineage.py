@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -24,6 +24,7 @@ from infrahub_sync.adapters.infrahub import (
     require_lineage_settings,
 )
 from infrahub_sync.configuration.infrahub_lineage import InfrahubLineageSettings, NamedLineageNode
+from infrahub_sync.infrahub_relationship_input import RELATIONSHIP_INPUT_QUERY
 from infrahub_sync.plan.write_surface import (
     LineageRecordingDestination,
     LineageResolvingDestination,
@@ -34,9 +35,14 @@ from infrahub_sync.plan.write_surface import (
     resolve_destination_metadata_read,
 )
 from infrahub_sync.potenda import Potenda
+from tests.helpers.infrahub_graphql import relationship_input_answer
+
+if TYPE_CHECKING:
+    from tests.helpers.infrahub_graphql import InfrahubVersion
 
 IMPORT_ACCOUNT = {"id": "account-1", "name": {"value": "netbox-import"}}
 ACCOUNT_PROFILE_CALL = ("account_profile", {})
+RELATIONSHIP_INPUT_CALL = ("relationship_input", {})
 # A plan reads the server version once, when the destination load starts.
 VERSION_CALL = ("version", {})
 ADAPTER_LOGGER = "infrahub_sync.adapters.infrahub"
@@ -67,7 +73,14 @@ class LineageSchema:
 class LineageClient:
     """The destination reads lineage resolution makes, and the version read of a plan, recorded in order."""
 
-    def __init__(self, *, profile: object = None, nodes: dict[tuple[str, str], str] | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        profile: object = None,
+        nodes: dict[tuple[str, str], str] | None = None,
+        infrahub_version: InfrahubVersion = "1.12",
+    ) -> None:
+        self.infrahub_version: InfrahubVersion = infrahub_version
         self.profile = {"AccountProfile": IMPORT_ACCOUNT} if profile is None else profile
         self.nodes = nodes or {}
         self.calls: list[tuple[str, dict[str, Any]]] = []
@@ -75,7 +88,10 @@ class LineageClient:
 
     def execute_graphql(self, *, query: str) -> object:
         """Take only the arguments infrahub-sdk 1.18 accepts: `operation_name` arrived in 1.22."""
-        assert query == IMPORT_ACCOUNT_QUERY, f"lineage resolution sends only the import account query, not {query!r}"
+        if query == RELATIONSHIP_INPUT_QUERY:
+            self.calls.append(RELATIONSHIP_INPUT_CALL)
+            return relationship_input_answer(self.infrahub_version)
+        assert query == IMPORT_ACCOUNT_QUERY, f"lineage resolution sends no other query, not {query!r}"
         self.calls.append(("account_profile", {}))
         return self.profile
 
@@ -153,9 +169,31 @@ def test_without_settings_the_import_account_is_the_source_and_there_is_no_owner
         source=ResolvedLineageNode(kind="CoreAccount", name="netbox-import", id="account-1"),
         owner=None,
         protect=False,
+        relationship_objects=False,
     )
     assert adapter.lineage is lineage
-    assert client.calls == [ACCOUNT_PROFILE_CALL], "the server version is read after the lineage, not inside it"
+    assert client.calls == [ACCOUNT_PROFILE_CALL, RELATIONSHIP_INPUT_CALL], (
+        "the server version is read after the lineage, not inside it"
+    )
+
+
+@pytest.mark.parametrize(("infrahub_version", "relationship_objects"), [("1.12", False), ("1.13", True)])
+def test_the_lineage_holds_the_relationship_form_of_the_server(
+    infrahub_version: InfrahubVersion, *, relationship_objects: bool
+) -> None:
+    adapter = make_adapter(LineageClient(infrahub_version=infrahub_version))
+
+    assert adapter.resolve_lineage().relationship_objects is relationship_objects
+
+
+def test_the_relationship_form_is_read_again_by_each_resolution() -> None:
+    """The server can be upgraded between the plan and the apply."""
+    client = LineageClient(infrahub_version="1.12")
+    adapter = make_adapter(client)
+    adapter.resolve_lineage()
+    client.infrahub_version = "1.13"
+
+    assert adapter.resolve_lineage().relationship_objects is True
 
 
 def test_no_account_is_looked_up_by_the_source_systems_name() -> None:
@@ -167,7 +205,7 @@ def test_no_account_is_looked_up_by_the_source_systems_name() -> None:
     lineage = adapter.resolve_lineage()
 
     assert lineage.source.id == "account-1", "the source is the import account, not the account named `netbox`"
-    assert [name for name, _ in client.calls] == ["account_profile"], "no `CoreAccount` lookup by name is made"
+    assert client.calls == [ACCOUNT_PROFILE_CALL, RELATIONSHIP_INPUT_CALL], "no `CoreAccount` lookup by name is made"
 
 
 def _loading_adapter(client: LineageClient, events: list[str]) -> InfrahubAdapter:
@@ -194,7 +232,7 @@ def test_a_plan_reads_the_import_account_once(tmp_path: Path, *, concurrent_load
 
     engine.load_both_sides()
 
-    assert client.calls == [ACCOUNT_PROFILE_CALL, VERSION_CALL]
+    assert client.calls == [ACCOUNT_PROFILE_CALL, RELATIONSHIP_INPUT_CALL, VERSION_CALL]
     assert destination.lineage is not None
     assert destination.lineage.source.id == "account-1"
     assert sorted(events) == ["destination.load", "source.load"]
@@ -277,21 +315,26 @@ def test_named_source_and_owner_are_looked_up_by_kind_and_name() -> None:
         ACCOUNT_PROFILE_CALL,
         name_only_lookup("CoreRepository", "inventory"),
         name_only_lookup("CoreAccountGroup", "network-team"),
+        RELATIONSHIP_INPUT_CALL,
     ]
 
 
 def test_a_node_named_as_both_source_and_owner_is_read_once() -> None:
     """When `source` and `owner` name the same node, one lookup resolves both."""
-    client = LineageClient(nodes={("CoreRepository", "inventory"): "repo-1"})
-    named = NamedLineageNode(kind="CoreRepository", name="inventory")
+    client = LineageClient(nodes={("CoreAccountGroup", "network-team"): "group-1"})
+    named = NamedLineageNode(kind="CoreAccountGroup", name="network-team")
     adapter = make_adapter(client, InfrahubLineageSettings(source=named, owner=named))
 
     lineage = adapter.resolve_lineage()
 
-    expected = ResolvedLineageNode(kind="CoreRepository", name="inventory", id="repo-1")
+    expected = ResolvedLineageNode(kind="CoreAccountGroup", name="network-team", id="group-1")
     assert lineage.source == expected
     assert lineage.owner == expected
-    assert client.calls == [ACCOUNT_PROFILE_CALL, name_only_lookup("CoreRepository", "inventory")]
+    assert client.calls == [
+        ACCOUNT_PROFILE_CALL,
+        name_only_lookup("CoreAccountGroup", "network-team"),
+        RELATIONSHIP_INPUT_CALL,
+    ]
 
 
 @pytest.mark.parametrize("kind", sorted(RELATIONSHIPS))
@@ -302,7 +345,7 @@ def test_a_named_node_is_read_with_its_name_only(kind: str) -> None:
     `CoreAccountRole` and `CoreGroup`, and a repository lookup `view` on credentials and tags.
     """
     client = LineageClient(nodes={(kind, "named"): "node-1"})
-    adapter = make_adapter(client, InfrahubLineageSettings(owner=NamedLineageNode(kind=kind, name="named")))  # ty: ignore[invalid-argument-type]
+    adapter = make_adapter(client, InfrahubLineageSettings(source=NamedLineageNode(kind=kind, name="named")))  # ty: ignore[invalid-argument-type]
 
     adapter.resolve_lineage()
 
@@ -322,7 +365,7 @@ def test_a_named_account_is_looked_up_and_a_named_group_needs_no_account_read() 
     assert adapter.resolve_lineage().source == ResolvedLineageNode(
         kind="CoreAccount", name="netbox", id="account-netbox"
     )
-    assert client.calls == [ACCOUNT_PROFILE_CALL, name_only_lookup("CoreAccount", "netbox")]
+    assert client.calls == [ACCOUNT_PROFILE_CALL, name_only_lookup("CoreAccount", "netbox"), RELATIONSHIP_INPUT_CALL]
 
     client.calls.clear()
     adapter.lineage_settings = InfrahubLineageSettings(
@@ -460,6 +503,21 @@ def test_only_a_destination_adapter_refuses_lineage_settings(
         assert (
             InfrahubAdapter(target=target, adapter=adapter, config=config).lineage_settings == InfrahubLineageSettings()
         )
+
+
+def test_a_destination_adapter_is_not_built_for_a_repository_as_the_owner(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every stage builds the adapter first, so a configuration registered before the rule plans and applies nothing."""
+    monkeypatch.setattr("infrahub_sync.adapters.infrahub.InfrahubClientSync", _SchemaOnlyClient)
+    settings = {
+        "url": "http://infrahub.invalid",
+        "token": "test-token",
+        "owner": {"kind": "CoreRepository", "name": "inventory"},
+    }
+    adapter = SyncAdapter(name="infrahub", settings=settings)
+    config = SyncConfig(name="repository-owner", source=adapter, destination=adapter, schema_mapping=[])
+
+    with pytest.raises(InfrahubLineageSettingsError, match="`owner` kind `CoreRepository`"):
+        InfrahubAdapter(target="destination", adapter=adapter, config=config)
 
 
 def _ordered_side(label: str, events: list[str]) -> MagicMock:

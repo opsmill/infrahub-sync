@@ -37,7 +37,15 @@ The Infrahub adapter is part of Infrahub Sync, so you install nothing for it. Th
 
 The sync also needs an Infrahub account with the [permissions listed below](#permissions-of-the-infrahub-account) and an API token for that account.
 
-The nightly end-to-end suite runs the adapter against Infrahub 1.12.5. Other versions are not tested, and not excluded either; see [Supported platforms and limits](../deploy/install/platforms-and-limits.mdx#measured-versions).
+### Infrahub versions
+
+You can use the same sync configuration to write to Infrahub 1.12 and to the next Infrahub release, 1.13. Infrahub 1.13 is not released, and its release date is not known.
+
+The two versions take the relationships of a create or an update in different forms ([opsmill/infrahub#12121](https://github.com/opsmill/infrahub/pull/12121)). Infrahub Sync asks Infrahub which form it takes, once at the start of each plan and once at the start of each apply, and writes that form. No setting changes this. When Infrahub Sync cannot read the answer, the plan or the apply stops before it writes any node; see [The form of a relationship cannot be read](#the-form-of-a-relationship-cannot-be-read).
+
+On Infrahub 1.13, an owner belongs to a whole relationship and not to one peer. [Owner](#owner) describes what a sync sets on each version.
+
+The nightly end-to-end suite runs the adapter against Infrahub 1.12.5, and not against 1.13. Other versions are not tested, and not excluded either; see [Supported platforms and limits](../deploy/install/platforms-and-limits.mdx#measured-versions).
 
 ## The stored credential
 
@@ -95,7 +103,7 @@ The worker connects to the `url` written in the registered sync configuration. T
 | `branch` | string | The `--branch` option, then `main` | The branch to read or write |
 | `verify_ssl` | boolean | `true` | Whether the adapter checks the TLS certificate of Infrahub |
 | `source` | `{kind, name}` | The import account | The node recorded as the source of every value the sync writes |
-| `owner` | `{kind, name}` | None | The node set as the owner of the values the sync creates |
+| `owner` | `{kind, name}` | None | The account or account group set as the owner of the attributes and relationships of each node that the sync creates |
 | `protect` | boolean | `false` | Whether the sync marks the values it creates or changes as protected |
 | `pagination_size` | integer, at least 1 | 500 | The number of nodes in each page of a read |
 | `max_concurrent_execution` | integer, at least 1 | 5 | The number of pages read at the same time |
@@ -207,7 +215,7 @@ The Infrahub SDK variables that the worker still reads, such as `INFRAHUB_PAGINA
 
 ## Where each value came from
 
-Infrahub records a source, an owner and a protection flag on each attribute and each relationship edge; see [Data lineage and metadata](https://docs.infrahub.app/objects/metadata) in the Infrahub documentation. You set what a sync records with the `source`, `owner` and `protect` settings, so you can find which values a sync wrote and which team is responsible for them.
+Infrahub records a source and a protection flag on each attribute and each relationship edge. It records an owner on each attribute and, for a relationship, on each edge in Infrahub 1.12 and on the whole relationship in Infrahub 1.13. See [Data lineage and metadata](https://docs.infrahub.app/objects/metadata) in the Infrahub documentation. You set what a sync records with the `source`, `owner` and `protect` settings, so you can find which values a sync wrote and which team is responsible for them.
 
 ### The import account
 
@@ -231,7 +239,9 @@ The import account is the Infrahub account behind the token the sync uses. Infra
         name: network-team
 ```
 
-- The kind is `CoreAccount`, `CoreAccountGroup`, `CoreRepository` or `CoreReadOnlyRepository`. Registration refuses another kind, and a bare name such as `owner: network-team`, with `invalid-lineage-setting`.
+- The kind of a `source` is `CoreAccount`, `CoreAccountGroup`, `CoreRepository` or `CoreReadOnlyRepository`.
+- The kind of an `owner` is `CoreAccount` or `CoreAccountGroup`. A repository cannot be an owner, on any Infrahub version.
+- Registration refuses another kind, and a bare name such as `owner: network-team`, with `invalid-lineage-setting`.
 - At the start of a plan, before it reads the source system, Infrahub Sync looks up each named node on the branch the sync uses. When the node does not exist, the plan stops and names the setting, the kind and the name. Apply makes the same check before its first write. There is no fallback node.
 - These four kinds are branch-agnostic in Infrahub. When you rename or delete the node on any branch, the change applies on every branch, and after a deletion the next plan or apply of each sync that names the node stops.
 
@@ -243,8 +253,11 @@ A V2 file named a group as `source: data-sync`. When you convert a V2 file as [M
 
 There is no default owner. Name the team that is responsible for the data.
 
-- The owner is set on the attributes of each node the sync creates, and on each relationship edge the sync adds, also when it adds an edge to a node that exists.
-- An update does not change the owner of a value that exists, including a value with no owner. When the sync configuration names an owner, `runs plan` shows "The owner setting applies only to values this run creates."
+- When the sync creates a node, it sets the owner on each attribute and on each relationship that it writes, except on an attribute that it writes with a null value. That attribute gets no owner from the sync, on any Infrahub version.
+- When the sync updates a node, it sends no owner, so an owner that a person set on an attribute or on a peer that stays does not change. An attribute with no owner stays without one. When the sync configuration names an owner, `runs plan` shows "The owner setting applies only to nodes this run creates."
+- When an update adds a peer to a relationship, or replaces the peer of a relationship to one peer, the new peer does not get the owner that the sync configuration names:
+    - on Infrahub 1.13, the owners of the relationship apply to the new peer too, because an owner belongs to the whole relationship;
+    - on Infrahub 1.12, the new relationship edge has no owner, because each edge has an owner of its own.
 - To change the owner of data that is already in Infrahub, change it in Infrahub. Running the sync again does not change it.
 
 ### Protection
@@ -353,6 +366,30 @@ The setting `owner` names `CoreAccountGroup` `network-team`, which does not exis
 ```
 
 Create the node in Infrahub, or correct the `kind` and `name` and register a new version.
+
+### The owner is a repository
+
+A version that an earlier release registered can name a repository as its `owner`. The plan then stops before it reads the source system, and an apply stops before it writes any node. The run records the failure type `lineage_refused`, what to do next, and this cause:
+
+```text
+`owner` kind `CoreRepository` is not one of the allowed kinds: CoreAccount, CoreAccountGroup
+```
+
+Register a new version that names an account or an account group as the owner, or that has no `owner`, and create a new plan. A repository can still be the `source`.
+
+### The form of a relationship cannot be read
+
+The plan or the apply stops before it writes any node. The run records the failure type `destination_schema_unavailable`, what to do next, and this cause:
+
+```text
+Infrahub did not say in which form it takes the peers of a relationship: its GraphQL schema has no field `members` in the type `CoreStandardGroupCreateInput`, or the field is neither a list nor an input object. Infrahub Sync cannot write relationships without this answer. This stage stopped before it wrote any node to the destination.
+```
+
+Check that the `url` of the destination points to an Infrahub server, and that its version is one of the [Infrahub versions](#infrahub-versions) that Infrahub Sync writes to. Then start the run again.
+
+When Infrahub cannot be reached, or refuses the token, the failure names that cause instead.
+
+A scheduled run that [writes to a branch for review](../plan-and-apply/proposed-change.mdx) creates its branch before it plans. When this failure, or an [owner that is a repository](#the-owner-is-a-repository), stops such a run, the branch stays in Infrahub without imported data. The next run of the schedule that writes changes and opens its Proposed Change deletes that branch. A run that ends with the outcome `no-change` does not delete it.
 
 ### Apply refuses the saved plan
 

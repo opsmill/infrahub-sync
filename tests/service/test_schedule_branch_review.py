@@ -28,13 +28,16 @@ pytest.importorskip("psycopg")
 
 from infrahub_sdk.exceptions import GraphQLError, ServerNotReachableError
 
+from infrahub_sync.adapters.infrahub import InfrahubAdapter
 from infrahub_sync.configuration import parse_sync_configuration
+from infrahub_sync.configuration.infrahub_lineage import InfrahubLineageSettings
 from infrahub_sync.configuration.runtime import resolve_runtime_instance
 from infrahub_sync.execution import RunResult
 from infrahub_sync.plan.config_version import resolve_config_version
 from infrahub_sync.plan.identity import canonical_identity, operation_id
 from infrahub_sync.plan.models import LeftOutRecord, PlannedOperation, PlanProblem, PlanReport, SourceRecordReference
 from infrahub_sync.plan.review import read_saved_plan
+from infrahub_sync.plan.write_surface import resolve_destination_lineage
 from infrahub_sync.plan.writer import write_plan_artifact
 from infrahub_sync.product_store import AuditEvent, ProductRun, ProductStoreProviderError, RunFilters, ScheduleRecord
 from infrahub_sync.runtime_schema import RuntimeModelPlan, RuntimeSideModels
@@ -51,11 +54,14 @@ from tests.service.schedule_fixtures import (
     schedule_api,
     sync_configuration,
 )
+from tests.service.test_branch_review_operations import INFRAHUB_VERSIONS, refused_document, server_answer
 from tests.service.test_managed_write_guard import SCHEMA_FINGERPRINT, _FakeGuardSession
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
+
+    from tests.helpers.infrahub_graphql import InfrahubVersion
 
 # NetBox is only the example source here; the loading step is not under test (tests/conftest.py).
 pytestmark = pytest.mark.usefixtures("netbox_runs_without_adapter_row")
@@ -345,15 +351,19 @@ class FakeInfrahub:  # pylint: disable=too-many-instance-attributes
     """A fake Infrahub client that keeps branches and proposed changes, and the plan and write doubles.
 
     ``events`` is one list for the guard, the Infrahub requests, the plan and the write, so a
-    test reads the order of the steps from it. ``fail`` makes one GraphQL operation raise.
+    test reads the order of the steps from it. ``fail`` makes one GraphQL operation raise, and
+    ``answers`` replaces the answer of one. It refuses each document that a server of ``version``
+    refuses.
     """
 
     projection: Any
+    version: InfrahubVersion = "1.12"
     events: list[str] = field(default_factory=list)
     branches: set[str] = field(default_factory=lambda: {"main"})
     default_branch: str = "main"
     proposed_changes: dict[str, ProposedChange] = field(default_factory=dict)
     fail: dict[str, BaseException] = field(default_factory=dict)
+    answers: dict[str, dict[str, Any]] = field(default_factory=dict)
     requests: list[tuple[str, str | None]] = field(default_factory=list)
     operations: int = 2
     report: PlanReport | None = None
@@ -371,6 +381,13 @@ class FakeInfrahub:  # pylint: disable=too-many-instance-attributes
         self.requests.append((operation, branch_name))
         if operation in self.fail:
             raise self.fail[operation]
+        refused = refused_document(query, self.version)
+        if refused is not None:
+            raise refused
+        if operation in self.answers:
+            return self.answers[operation]
+        if operation == "RELATIONSHIP_INPUT":
+            return server_answer(query, self.version)
         handler: Callable[[dict[str, Any]], dict[str, Any]] = getattr(self, f"_{operation}")
         return handler(dict(variables or {}))
 
@@ -665,10 +682,12 @@ def test_a_plan_that_leaves_out_records_still_writes_the_others_and_says_so(
     assert f"infrahub-sync runs plan {run.run_id} --left-out" in change.description
 
 
+@pytest.mark.parametrize("version", INFRAHUB_VERSIONS)
 def test_an_earlier_unapproved_proposed_change_is_closed_with_a_comment_and_its_branch_deleted(
-    monkeypatch: pytest.MonkeyPatch, api: ScheduleApi, infrahub: FakeInfrahub
+    monkeypatch: pytest.MonkeyPatch, api: ScheduleApi, infrahub: FakeInfrahub, version: InfrahubVersion
 ) -> None:
     """Scenario 4 and rule 7: the close, with the link to the new one, comes before the delete."""
+    infrahub.version = version
     first, second = _two_starts(monkeypatch, api)
 
     old, new = infrahub.proposed_changes["pc-1"], infrahub.proposed_changes["pc-2"]
@@ -893,6 +912,35 @@ def test_the_pending_branch_of_a_failed_run_is_deleted_by_the_next_successful_ru
     (replaced,) = _events(api, "proposed_change_replaced")
     assert replaced.details is not None
     assert (replaced.details.replaced_run_id, replaced.details.proposed_change_id) == (failed.run_id, None)
+
+
+def test_a_run_that_cannot_read_the_relationship_form_writes_no_node_and_keeps_its_branch(
+    monkeypatch: pytest.MonkeyPatch, api: ScheduleApi, infrahub: FakeInfrahub
+) -> None:
+    """The run has created its branch when it asks, so the cause says only that it wrote no node."""
+    infrahub.answers = {
+        "IMPORT_ACCOUNT": {"AccountProfile": {"id": "account-1", "name": {"value": "nightly"}}},
+        "RELATIONSHIP_INPUT": {"relationship_input": None},
+    }
+    destination = InfrahubAdapter.__new__(InfrahubAdapter)
+    destination.client = infrahub
+    destination.lineage_settings = InfrahubLineageSettings()
+    monkeypatch.setattr(service_flow, "_plan", lambda *_args, **_kwargs: resolve_destination_lineage(destination))
+    _schedule(api)
+
+    _start(monkeypatch, api, T0)
+
+    run = _only_run(api)
+    assert (run.phase, run.outcome) == ("sync-failed", "failed")
+    failure = run.results["sync_failure"]
+    assert failure["error_type"] == "RelationshipInputUnreadableError"
+    assert failure["failure_type"] == "destination_schema_unavailable"
+    assert failure["cause"].endswith("This stage stopped before it wrote any node to the destination.")
+    operations = [operation for operation, _ in infrahub.requests]
+    assert operations == ["SyncBranchList", "SyncBranchCreate", "IMPORT_ACCOUNT", "RELATIONSHIP_INPUT"]
+    assert not [event for event in infrahub.events if event.startswith("execute-run")], "No plan is applied."
+    assert run.destination_branch in infrahub.branches
+    assert _row_state(api, run.run_id) == "pending"
 
 
 def _graphql_error() -> GraphQLError:

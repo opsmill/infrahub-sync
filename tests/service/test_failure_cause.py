@@ -29,6 +29,7 @@ from infrahub_sync.client.models import (
 )
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 from infrahub_sync.infrahub_errors import MAX_REJECTED_WRITE_MESSAGE
+from infrahub_sync.infrahub_relationship_input import RelationshipInputUnreadableError
 from infrahub_sync.plan.errors import OperationApplyFailedError
 from infrahub_sync.plan.models import ApplyRecord, FailedOperation
 from infrahub_sync.potenda import (
@@ -39,6 +40,7 @@ from infrahub_sync.potenda import (
 )
 from infrahub_sync.runtime_schema import DestinationSchemaUnavailableError
 from infrahub_sync.runtime_schema.errors import DestinationBranchNotFoundError
+from infrahub_sync.service.branch_review import ProposedChangeCloseFailedError
 from infrahub_sync.service.failure_cause import (
     ADAPTER_CAUSES_AN_ADAPTER_ACTION_REPAIRS,
     FAILURE_RECORD_KEYS,
@@ -46,6 +48,7 @@ from infrahub_sync.service.failure_cause import (
     RESUMABLE_WRITE_NEXT_ACTION,
     adapter_load_details,
     failed_operations_evidence,
+    failure_class,
     failure_record,
     operator_cause,
     resumable_next_action,
@@ -138,6 +141,14 @@ def test_the_cause_and_next_action_are_capped(reason: str) -> None:
 
     assert len(recorded["cause"]) <= MAX_FAILURE_CAUSE_TEXT
     assert len(recorded["next_action"]) <= MAX_FAILURE_CAUSE_TEXT
+
+
+def test_a_close_that_cannot_read_the_relationship_form_stays_a_failed_close() -> None:
+    """The run has written by then, so its failure is not the one of a stage that wrote no node."""
+    failure = ProposedChangeCloseFailedError()
+    failure.__cause__ = RelationshipInputUnreadableError()
+
+    assert failure_class(failure, declarations=PACKAGED_DECLARATIONS) == "proposed_change_close_failed"
 
 
 def test_an_unknown_reason_still_records_a_cause_and_a_next_action() -> None:
