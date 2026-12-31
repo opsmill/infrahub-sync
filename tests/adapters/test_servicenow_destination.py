@@ -892,3 +892,36 @@ def test_a_read_that_fails_inside_servicenow_is_sent_again(lab: Lab) -> None:
     lab.instance.fail("/cmn_location", respond(200, {"error": {"message": "null"}, "result": []}))
     adapter.sync_from(lab.source, diff=diff, flags=FLAGS)
     assert not changes(lab.diff())
+
+
+# --- A configuration item that gets another owner
+
+
+@pytest.mark.parametrize("direct", [True, False])
+def test_a_port_that_moves_to_another_device_leaves_the_first_one(lab: Lab, *, direct: bool) -> None:
+    """With `direct`, the port names its device. Without it, the port names a port whose device changes."""
+    lab.options(PORT)["id_field"] = "correlation_id"
+    if not direct:
+        lab.options(USER)["api"] = "ire"
+        lab.options(USER)["owner"] = {"field": "enabled.device"}
+        item = lab.config["schema_mapping"].pop(3)
+        item.update(mapping="cmdb_ci_network_adapter", identifiers=["name"])
+        item["fields"] = [
+            {"name": "name", "mapping": "name"},
+            {"name": "enabled", "mapping": "mac_address", "reference": PORT},
+        ]
+        lab.config["schema_mapping"].append(item)
+        lab.node(USER, name="address", enabled="sw1__eth0")
+    lab.node(DEVICE, name="sw1")
+    lab.node(DEVICE, name="sw2")
+    lab.node(PORT, name="eth0", device="sw1", local_id="p1")
+    lab.sync()
+    lab.source.remove(lab.get(PORT, "sw1__eth0"))
+    lab.node(PORT, name="eth0", device="sw2", local_id="p1")
+    if not direct:
+        lab.get(USER, "address").enabled = "sw2__eth0"
+    lab.sync()
+    owner = lab.instance.named("cmdb_ci_netgear", "sw2")["sys_id"]
+    assert {parent for parent, _, _ in lab.instance.relations} == {owner}
+    assert len(lab.instance.relations) == (1 if direct else 2)
+    assert not changes(lab.diff())

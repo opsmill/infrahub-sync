@@ -22,6 +22,7 @@ from infrahub_sync.adapters.servicenow_client import (
     ServicenowError,
     ServicenowLink,
     ServicenowResource,
+    TableRead,
     is_column,
     stored_text,
 )
@@ -32,6 +33,7 @@ from infrahub_sync.adapters.servicenow_writer import (
     RecordWrite,
     RowRequest,
     ServicenowWriter,
+    chunks,
     same_text,
 )
 
@@ -46,6 +48,8 @@ if TYPE_CHECKING:
 logger = structlog.get_logger(__name__)
 
 SHOWN_PROBLEMS = 20
+RELATIONS = "cmdb_rel_ci"
+MOVED_ROWS = 100  # the CIs in one query for their former owners, so the address of the request stays short enough
 INFRAHUB_ID = "infrahub:"  # what every value of `id_field` starts with
 
 
@@ -130,6 +134,7 @@ class Change:
     sys_id: str | None = None
     changed: dict[str, str] = field(default_factory=dict)  # the fields to update, with their stored text
     changed_links: set[str] = field(default_factory=set)
+    old_owner: str | None = None  # the sys_id of the owner that ServiceNow has, when it is another one
     error: str = ""
 
 
@@ -626,12 +631,29 @@ class ServicenowDestination:
                 text = ",".join(sorted({*text.split(","), *stored.split(",")}))
             if text is None or not same_text(text, stored, numeric=name in change.numeric):
                 change.changed[name] = stored
+        if change.owner and plan.ire:
+            old_owner = self._stored_owner(plan, row)
+            if old_owner and old_owner != self.sys_ids.get(change.owner):
+                change.old_owner = old_owner
         for link in plan.links:
             stored_peers = plan.link_rows.get(link.name, {}).get(sys_id, {})
             planned = {self.sys_ids.get(ref) for ref in change.links[link.name]}
             remove = link.option.remove and link.name not in change.partial
             if planned - stored_peers.keys() or (remove and stored_peers.keys() - planned):
                 change.changed_links.add(link.name)
+
+    def _stored_owner(self, plan: KindPlan, row: dict[str, Any]) -> str | None:
+        """Follow the path of `owner` through the rows of ServiceNow, and return the sys_id of the owner."""
+        current: KindPlan | None = plan
+        sys_id = ""
+        for name in plan.options.owner.field.split(".") if plan.options.owner else ():
+            column = next((item for item in current.columns if item.shown_as == name), None) if current else None
+            if column is None:
+                return None
+            sys_id = str(row.get(column.name) or "")
+            current = next((item for item in self.plans.values() if sys_id in item.rows), None)
+            row = current.rows[sys_id] if current else {}
+        return sys_id or None
 
     def differences(self, change: Change) -> dict[str, tuple[Any, Any]]:
         """Return what a diff shows: the attribute or the field, its value in ServiceNow and the new one."""
@@ -652,6 +674,9 @@ class ServicenowDestination:
             elif column.values:
                 old = next((key for key, value in column.values.items() if value == stored), stored)
             shown[column.shown_as] = (old, getattr(node, column.shown_as))
+        owner = plan.options.owner
+        if change.old_owner and change.owner and owner and owner.field.split(".")[0] not in shown:
+            shown[owner.field] = (self._shown(change.old_owner), change.owner.unique_id)
         for link in plan.links:
             if link.name in change.changed_links:
                 stored_peers = plan.link_rows.get(link.name, {}).get(str(change.sys_id), {})
@@ -760,7 +785,7 @@ class ServicenowDestination:
     def _without_record(self, change: Change) -> set[PeerRef]:
         cells = [change.cells[name] for name in self._names(change)]
         refs = {ref for cell in cells if isinstance(cell, list) for ref in cell}
-        if change.owner and change.sys_id is None and change.plan.ire:
+        if change.owner and (change.sys_id is None or change.old_owner) and change.plan.ire:
             refs.add(change.owner)
         return {ref for ref in refs if ref not in self.sys_ids}
 
@@ -791,7 +816,7 @@ class ServicenowDestination:
                 query=plan.options.query,
             )
             owner = plan.options.owner
-            if owner and change.owner and (change.sys_id is None or self._owner_changed(change)):
+            if owner and change.owner and (change.sys_id is None or change.old_owner):
                 record.owner_id = self.sys_ids.get(change.owner)
                 record.owner_table = self.plans[change.owner.kind].table
                 record.owner_relation = owner.relation
@@ -806,6 +831,30 @@ class ServicenowDestination:
             if record.error:
                 self._fail(change, record.error)
         self._warn(records)
+        self._leave_owners(plan, [change for change, _ in items if change.old_owner and not change.error])
+
+    def _leave_owners(self, plan: KindPlan, changes: list[Change]) -> None:
+        """Remove the CI relationship to the former owner, or a moved interface would belong to two devices."""
+        owner = plan.options.owner
+        for part in chunks(changes, MOVED_ROWS) if owner else ():
+            moved = {(str(change.old_owner), str(change.sys_id)): change for change in part}
+            sides = ("parent", "child") if owner and owner.side == "parent" else ("child", "parent")
+            query = "^".join(
+                [
+                    f"{sides[0]}IN{','.join(sorted({old for old, _ in moved}))}",
+                    f"{sides[1]}IN{','.join(sorted({sys_id for _, sys_id in moved}))}",
+                    f"type.name={owner.relation if owner else ''}",
+                ]
+            )
+            rows = self.client.read(TableRead(table=RELATIONS, query=query, required={"parent", "child"}))
+            former = {str(row["sys_id"]): moved.get((str(row[sides[0]]), str(row[sides[1]]))) for row in rows}
+            requests = self.writer.delete((RELATIONS, row, row) for row, change in former.items() if change)
+            for request in requests:
+                change = former[request.sys_id]
+                if request.error and change:
+                    self._fail(change, f"the relationship to the former owner is not removed: {request.error}")
+            for change in part:
+                change.old_owner = None
 
     def _new_text(self, change: Change, name: str) -> str:
         text = self._text(change.cells[name]) or ""
@@ -818,12 +867,6 @@ class ServicenowDestination:
         for record in records:
             if record.warning and not record.error:
                 logger.warning("ServiceNow stores another value", record=record.label, problem=record.warning)
-
-    @staticmethod
-    def _owner_changed(change: Change) -> bool:
-        owner = change.plan.options.owner
-        first = owner.field.split(".")[0] if owner else ""
-        return any(column.shown_as == first and column.name in change.changed for column in change.plan.columns)
 
     def _write_links(self, plan: KindPlan, changes: list[Change]) -> None:
         """Add the missing rows of the link tables, and remove the others where the config says so."""

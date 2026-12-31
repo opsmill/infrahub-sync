@@ -41,6 +41,7 @@ FIELDS: dict[str, dict[str, int]] = {
     "sys_user": {"name": 100, "user_name": 40, "active": 40},
     "sys_user_group": {"name": 100, "manager": 32},
     "sys_user_grmember": {"group": 32, "user": 32, "source": 40},
+    "cmdb_rel_ci": {"parent": 32, "child": 32, "type": 32, "type.name": 80},
     "sys_db_object": {"name": 80, **{f"{'super_class.' * level}name": 80 for level in range(1, 12)}},
 }
 CHOICES = {"install_status": {"1", "3", "6", "7"}}
@@ -65,7 +66,6 @@ class FakeInstance:
     def __init__(self) -> None:
         self.tables: dict[str, dict[str, dict[str, str]]] = {}
         self.keys: dict[tuple[str, str], str] = {}  # sys_object_source
-        self.relations: list[tuple[str, str, str]] = []
         self.calls: list[tuple[str, dict[str, Any]]] = []  # the POST requests: path and body
         self.failures: list[tuple[str, requests.Response | Exception, bool]] = []
         self.refused: dict[str, str] = {}  # a text in a record: the error of the business rule that refuses it
@@ -78,6 +78,11 @@ class FakeInstance:
             self.add("sys_db_object", **row)
 
     # --- What a test reads and prepares
+
+    @property
+    def relations(self) -> list[tuple[str, str, str]]:
+        """Return the parent, the child and the type of each CI relationship."""
+        return [(row["parent"], row["child"], row["type.name"]) for row in self.rows("cmdb_rel_ci").values()]
 
     def add(self, table: str, sys_id: str | None = None, **values: str) -> str:
         """Create a record, as somebody else would, and return its sys_id."""
@@ -286,13 +291,16 @@ class FakeInstance:
         operation = "NO_CHANGE"
         if not found:
             found, operation = self.add(table), "INSERT"
-            if owner:
-                self.relations.append((owner, found, DEPENDENT[table]))
+        self._relate(owner, found, table)
         if self._store(self.rows(table)[found], values) and operation != "INSERT":
             operation = "UPDATE"
         if key:
             self.keys[table, key] = found
         return {"operation": operation, "sysId": found}
+
+    def _relate(self, owner: str | None, sys_id: str, table: str) -> None:
+        if owner and table in DEPENDENT and (owner, sys_id, DEPENDENT[table]) not in self.relations:
+            self.add("cmdb_rel_ci", parent=owner, child=sys_id, **{"type.name": DEPENDENT[table]})
 
     def _identified(self, table: str, values: dict[str, str], owner: str | None) -> str | None:
         """Match a serial number when both sides have one, and else the name."""
