@@ -400,8 +400,10 @@ class RecordingClient(InfrahubClientSync):
             return InfrahubNodeSync(client=self, schema=schema, data=data)
         for rel_name in kwargs.get("include") or ():
             peer_kind = next(rel.peer for rel in schema.relationships if rel.name == rel_name)
+            # The SDK selects the human-friendly ID of each peer, with `include` as with `only`.
             data[rel_name] = [
-                {"id": peer_id, "__typename": peer_kind} for peer_id in self.existing_peers.get((kind, rel_name), [])
+                {"id": peer_id, "hfid": self.peer_hfids.get(peer_id), "__typename": peer_kind}
+                for peer_id in self.existing_peers.get((kind, rel_name), [])
             ]
         # The SDK selects every cardinality-one relationship that is not excluded, so a seeded
         # cardinality-one peer is answered without being named in `include`.
@@ -409,7 +411,7 @@ class RecordingClient(InfrahubClientSync):
         for rel in schema.relationships:
             seeded = self.existing_peers.get((kind, rel.name))
             if rel.cardinality == RelationshipCardinality.ONE and rel.name not in excluded and seeded:
-                data[rel.name] = {"id": seeded[0], "__typename": rel.peer}
+                data[rel.name] = {"id": seeded[0], "hfid": self.peer_hfids.get(seeded[0]), "__typename": rel.peer}
         return InfrahubNodeSync(client=self, schema=schema, data=data)
 
     def filters(self, *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401, ARG002
