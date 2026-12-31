@@ -235,6 +235,8 @@ schema_mapping:
       - {name: serial, mapping: serial_number}
 ```
 
+The sync writes what is in the Infrahub branch that it reads, `main` unless you set another one.
+
 When you set a device to `maintenance` in Infrahub and run the sync, its record in ServiceNow gets the status `In Maintenance`.
 
 The [example](https://github.com/opsmill/infrahub-sync/blob/main/examples/infrahub_to_servicenow/config.yml) maps the same 31 kinds as the example for the other direction. Its [schema](https://github.com/opsmill/infrahub-sync/blob/main/examples/infrahub_to_servicenow/schema.yml) identifies nodes by names instead of by `sys_id`, because a node that starts in Infrahub has no `sys_id`.
@@ -246,6 +248,8 @@ The [example](https://github.com/opsmill/infrahub-sync/blob/main/examples/infrah
 - It sets a mapped field back when somebody changed it in ServiceNow. Map only the fields that Infrahub decides.
 - It reads each record again after it wrote it, because ServiceNow can store another value, or none, and still report success.
 - It finds all problems in the configuration and the data that it can find by reading, and stops before the first write when there is one.
+
+ServiceNow can create other records by itself when the sync creates a configuration item. The test instance created a hardware asset for each device with a product model.
 
 The adapter does not create change requests, does not write attachments or journal fields, and does not change the class of a record that exists.
 
@@ -305,7 +309,7 @@ The owner of an IP address is the device, not the interface, so `field` goes fro
 
 `values` replaces an Infrahub value by the value that ServiceNow stores. Use it for choice fields, which store `3` and show `In Maintenance`, and for the class of a record. When a node has a value that is not in the list, the sync stops before it writes.
 
-`columns` computes a field from the node, with a Jinja expression that can read every field of the mapping:
+`columns` computes a ServiceNow field from the node, with a Jinja expression that can read every field of the mapping. A field that only an expression reads needs no `mapping`:
 
 ```yaml
 resources:
