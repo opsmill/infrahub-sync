@@ -74,6 +74,7 @@ class Destination(InfrahubAdapter):
         self.schema = {}
         self.schema.update(schema())
         self.source_node = self.owner_node = None
+        self._relationship_objects = False  # the in-memory client answers no GraphQL request
         type(self).top_level = project.compute_order()
         self.nodes: dict[str, list[Any]] = {kind: [] for kind in self.top_level}
         self.index: dict[tuple[str, str], Any] = {}

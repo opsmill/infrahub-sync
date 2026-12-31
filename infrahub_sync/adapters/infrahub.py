@@ -36,6 +36,7 @@ from infrahub_sync import (
     SyncConfig,
 )
 from infrahub_sync.adapters.infrahub_rate_limit import rate_limit_config
+from infrahub_sync.adapters.infrahub_relationship_input import render_relationship_objects, takes_relationship_objects
 from infrahub_sync.cache.cursors import CursorState, CursorTier
 from infrahub_sync.generator import has_field
 
@@ -1006,6 +1007,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
     write_batch_size: int = 1
     write_concurrency: int = 1
     _write_queue: _WriteQueue | None = None
+    _relationship_objects: bool | None = None
 
     def __init__(
         self,
@@ -1084,6 +1086,16 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         if self._write_queue is None:
             self._write_queue = _WriteQueue(self.client, self.write_batch_size, self.write_concurrency)
         return self._write_queue
+
+    def takes_relationship_objects(self) -> bool:
+        """Return whether Infrahub takes a relationship as an object that holds its peers. It is asked once.
+
+        Raises:
+            RelationshipInputUnreadableError: The answer of Infrahub names neither form.
+        """
+        if self._relationship_objects is None:
+            self._relationship_objects = takes_relationship_objects(self.client)
+        return self._relationship_objects
 
     def flush_writes(self) -> None:
         """Send every queued create and update.
@@ -1694,6 +1706,8 @@ class InfrahubModel(DiffSyncModelMixin, DiffSyncModel):
             schema=node_schema, data=data, source=source_id, owner=owner_id, is_protected=True
         )
         node = adapter.client.create(kind=cls.__name__, data=create_data)
+        if adapter.takes_relationship_objects():
+            render_relationship_objects(node)
         if queue.enabled:
             # The check that `save(allow_upsert=True)` runs before it sends the mutation.
             node._validate_upsert(allow_upsert=True)
@@ -1716,6 +1730,8 @@ class InfrahubModel(DiffSyncModelMixin, DiffSyncModel):
         if not isinstance(adapter, InfrahubAdapter):
             msg = f"{self.__class__.__name__}.update expected an InfrahubAdapter, got {type(adapter).__name__}"
             raise TypeError(msg)
+        # Asked before a change is queued or sent, because a queued update is rendered in a worker thread.
+        adapter.takes_relationship_objects()
         queue = adapter.write_queue
         # The current peers, read before `super().update` replaces them with the new ones.
         previous = self._previous_many_peers(adapter, attrs)
@@ -1836,5 +1852,7 @@ class InfrahubModel(DiffSyncModelMixin, DiffSyncModel):
         except SdkError as exc:
             raise RelationshipChangeError(str(exc)) from exc
         if set(attrs) - {change.name for change in changes}:
+            if adapter.takes_relationship_objects():
+                render_relationship_objects(node)
             return node
         return None

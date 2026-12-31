@@ -1,0 +1,95 @@
+# The part of the GraphQL schema of Infrahub 1.12.7 that the writes of two test kinds use.
+# The input types have the shape of `schema/schema.graphql` in opsmill/infrahub at `infrahub-v1.12.7`.
+
+scalar GenericScalar
+
+scalar Upload
+
+type Query {
+  ok: Boolean
+}
+
+type Mutation {
+  CoreStandardGroupCreate(data: CoreStandardGroupCreateInput!): NodeMutation
+  RelationshipAdd(data: RelationshipNodesInput!): RelationshipMutation
+  RelationshipRemove(data: RelationshipNodesInput!): RelationshipMutation
+  TestDocumentUpsert(data: TestDocumentUpsertInput!, file: Upload): NodeMutation
+  TestRouterUpsert(data: TestRouterUpsertInput!): NodeMutation
+}
+
+type NodeMutation {
+  ok: Boolean
+  object: WrittenNode
+}
+
+type WrittenNode {
+  id: String!
+  site: WrittenRelatedNode
+}
+
+type WrittenRelatedNode {
+  node: WrittenPeer
+}
+
+type WrittenPeer {
+  display_label: String
+  id: String!
+}
+
+type RelationshipMutation {
+  ok: Boolean
+}
+
+input CoreStandardGroupCreateInput {
+  id: String
+  members: [RelatedNodeInput]
+  parent: RelatedNodeInput
+}
+
+input TestRouterUpsertInput {
+  description: TextAttributeUpdate
+  hfid: [String]
+  id: String
+  member_of_groups: [RelatedNodeInput]
+  name: TextAttributeUpdate
+  site: RelatedNodeInput
+  tags: [RelatedNodeInput]
+}
+
+input TestDocumentUpsertInput {
+  hfid: [String]
+  id: String
+  name: TextAttributeUpdate
+  site: RelatedNodeInput
+  tags: [RelatedNodeInput]
+}
+
+input TextAttributeUpdate {
+  is_default: Boolean
+  is_protected: Boolean
+  owner: String
+  source: String
+  value: String
+}
+
+input RelatedNodeInput {
+  _relation__is_protected: Boolean
+  _relation__owner: String
+  _relation__source: String
+  from_pool: GenericPoolInput = null
+  hfid: [String] = null
+  id: String
+  kind: String
+}
+
+input GenericPoolInput {
+  data: GenericScalar
+  id: String!
+  identifier: String
+}
+
+input RelationshipNodesInput {
+  id: String
+  name: String
+  nodes: [RelatedNodeInput]
+}

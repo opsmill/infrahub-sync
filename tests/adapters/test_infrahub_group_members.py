@@ -290,6 +290,8 @@ def _adapter(
     adapter.source_node = None
     adapter.owner_node = None
     adapter.continue_on_error = False
+    # The answer of Infrahub 1.12 to the question about its relationship form, which the server does not know.
+    adapter._relationship_objects = False
     adapter.InfraSite = InfraSite  # ty: ignore[missing-attribute]
     adapter.InfraDevice = device_model  # ty: ignore[missing-attribute]
     adapter.InfraDeviceGroup = InfraDeviceGroup  # ty: ignore[missing-attribute]
