@@ -3,47 +3,22 @@
 from __future__ import annotations
 
 import copy
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from graphql import graphql_sync
 from infrahub_sdk.exceptions import ServerNotReachableError
-from infrahub_sdk.schema.main import (
-    AttributeKind,
-    AttributeSchemaAPI,
-    NodeSchemaAPI,
-    RelationshipCardinality,
-    RelationshipKind,
-    RelationshipSchemaAPI,
-)
 
 from infrahub_sync.infrahub_relationship_input import (
     RELATIONSHIP_INPUT_QUERY,
     RelationshipInputUnreadableError,
+    owners_of_written_fields,
     relationship_objects,
     takes_relationship_objects,
 )
-from tests.helpers.infrahub_graphql import InfrahubVersion, infrahub_graphql_schema
+from tests.helpers.infrahub_graphql import ROUTER_SCHEMA, relationship_input_answer
 
-
-def _relationship(name: str, cardinality: RelationshipCardinality, kind: RelationshipKind) -> RelationshipSchemaAPI:
-    return RelationshipSchemaAPI(
-        id=f"router-{name}", name=name, peer="CoreNode", cardinality=cardinality, kind=kind, optional=True
-    )
-
-
-ROUTER_SCHEMA = NodeSchemaAPI(
-    id="router-schema",
-    name="Router",
-    namespace="Test",
-    attributes=[AttributeSchemaAPI(id="router-name", name="name", kind=AttributeKind.TEXT, optional=False)],
-    relationships=[
-        _relationship("site", RelationshipCardinality.ONE, RelationshipKind.ATTRIBUTE),
-        _relationship("tags", RelationshipCardinality.MANY, RelationshipKind.GENERIC),
-        _relationship("member_of_groups", RelationshipCardinality.MANY, RelationshipKind.GROUP),
-        _relationship("profiles", RelationshipCardinality.MANY, RelationshipKind.PROFILE),
-    ],
-)
+if TYPE_CHECKING:
+    from tests.helpers.infrahub_graphql import InfrahubVersion
 
 
 class _AnsweringClient:
@@ -67,9 +42,7 @@ def _answer_with(field_type: object) -> dict[str, Any]:
 
 @pytest.mark.parametrize(("version", "takes_objects"), [("1.12", False), ("1.13", True)])
 def test_the_answer_of_each_infrahub_version_says_its_form(version: InfrahubVersion, *, takes_objects: bool) -> None:
-    result = graphql_sync(infrahub_graphql_schema(version), RELATIONSHIP_INPUT_QUERY)
-    assert result.errors is None
-    client = _AnsweringClient(result.data)
+    client = _AnsweringClient(relationship_input_answer(version))
 
     assert takes_relationship_objects(client) is takes_objects  # ty: ignore[invalid-argument-type]
     assert client.queries == [RELATIONSHIP_INPUT_QUERY]
@@ -144,5 +117,29 @@ def test_only_the_relationships_of_the_input_change() -> None:
         "hfid": ["router-a"],
         "name": {"value": "router-a", "source": "account-1"},
         "site": {"peer": {"id": "site-1", "_relation__source": "account-1"}},
+    }
+    assert data == before
+
+
+def test_the_owner_of_a_create_moves_to_the_owners_of_each_field() -> None:
+    """A null attribute was rendered without an owner, and `without_owners` names a relationship with a pool peer."""
+    data = {
+        "name": {"value": "router-a", "source": "account-1", "owner": "group-1"},
+        "description": {"value": None},
+        "site": {"peer": {"id": "site-1", "_relation__source": "account-1", "_relation__owner": "group-1"}},
+        "tags": {"peers": [{"id": "tag-1"}, {"id": "tag-2", "_relation__owner": "group-1"}]},
+        "profiles": {"peers": []},
+    }
+    before = copy.deepcopy(data)
+
+    converted = owners_of_written_fields(data, ROUTER_SCHEMA, owner_id="group-1", without_owners={"tags"})
+
+    owners = [{"id": "group-1"}]
+    assert converted == {
+        "name": {"value": "router-a", "source": "account-1", "owners": owners},
+        "description": {"value": None},
+        "site": {"peer": {"id": "site-1", "_relation__source": "account-1"}, "owners": owners},
+        "tags": {"peers": [{"id": "tag-1"}, {"id": "tag-2"}]},
+        "profiles": {"peers": [], "owners": owners},
     }
     assert data == before

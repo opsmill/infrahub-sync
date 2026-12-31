@@ -205,6 +205,7 @@ def make_adapter(client: ConformanceClient) -> InfrahubAdapter:
         source=ResolvedLineageNode(kind="CoreAccount", name="import-account", id=IMPORT_ACCOUNT_ID),
         owner=None,
         protect=False,
+        relationship_objects=False,
     )
     adapter.schema = dict(SCHEMAS)
     use_recording_client(adapter, client)
@@ -836,6 +837,7 @@ def test_an_emptied_relationship_with_an_owner_reads_no_destination_node() -> No
         source=lineage.source,
         owner=ResolvedLineageNode(kind="CoreAccount", name="owner-account", id="owner-account-1"),
         protect=False,
+        relationship_objects=lineage.relationship_objects,
     )
 
     adapter.apply_planned_operation(operation=_team_update(members=None, owner=[]), peers=peers)

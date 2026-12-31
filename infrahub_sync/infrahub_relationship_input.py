@@ -14,6 +14,8 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
+
     from infrahub_sdk import InfrahubClientSync
     from infrahub_sdk.schema import MainSchemaTypesAPI
 
@@ -72,6 +74,41 @@ def relationship_objects(data: Mapping[str, Any], node_schema: MainSchemaTypesAP
         for relationship in node_schema.relationships
     }
     return {name: {peers_key[name]: value} if name in peers_key else value for name, value in data.items()}
+
+
+def owners_of_written_fields(
+    data: Mapping[str, Any], node_schema: MainSchemaTypesAPI, *, owner_id: str, without_owners: Collection[str] = ()
+) -> dict[str, Any]:
+    """Return a create input whose owner is in the form of Infrahub 1.13: `owners` on each field it writes.
+
+    `data` is the result of `relationship_objects` for a create rendered with the owner
+    `owner_id`, as Infrahub 1.12 takes it: `owner` on an attribute, `_relation__owner` on each peer.
+    Infrahub 1.13 deprecates the first and refuses the second. An attribute gets `owners` when it
+    was rendered with `owner`, so a null attribute gets none in both versions. A relationship gets
+    `owners` also when it has no peer, except the ones that `without_owners` names.
+    """
+    owners = [{"id": owner_id}]
+    attributes = set(node_schema.attribute_names)
+    relationships = set(node_schema.relationship_names)
+    converted: dict[str, Any] = {}
+    for name, value in data.items():
+        if name in relationships:
+            converted[name] = {key: _without_link_owner(peers) for key, peers in value.items()}
+            if name not in without_owners:
+                converted[name]["owners"] = owners
+        elif name in attributes and "owner" in value:
+            converted[name] = {**{key: item for key, item in value.items() if key != "owner"}, "owners": owners}
+        else:
+            converted[name] = value
+    return converted
+
+
+def _without_link_owner(peers: Any) -> Any:  # the value of `peer` or `peers`
+    if isinstance(peers, list):
+        return [_without_link_owner(peer) for peer in peers]
+    if isinstance(peers, Mapping):
+        return {key: value for key, value in peers.items() if key != "_relation__owner"}
+    return peers
 
 
 def _probed_field_kind(answer: Mapping[str, Any]) -> str | None:

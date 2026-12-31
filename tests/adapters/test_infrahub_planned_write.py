@@ -52,6 +52,7 @@ from infrahub_sync.adapters.infrahub import (
     clear_lineage_on_pool_edges,
 )
 from infrahub_sync.configuration.infrahub_lineage import InfrahubLineageSettings, NamedLineageNode
+from infrahub_sync.infrahub_relationship_input import RELATIONSHIP_INPUT_QUERY
 from infrahub_sync.plan.derive import operations_from_diff
 from infrahub_sync.plan.errors import (
     ApplyRecordInvariantError,
@@ -68,6 +69,7 @@ from infrahub_sync.plan.models import ApplyRecord, PlannedOperation, Relationshi
 from infrahub_sync.plan.review import read_saved_plan
 from infrahub_sync.plan.write_surface import PlannedWriteDestination
 from infrahub_sync.potenda import Potenda
+from tests.helpers.infrahub_graphql import relationship_input_answer
 from tests.helpers.infrahub_group_post import use_recording_client
 from tests.plan.artifact_fixtures import CONFIG_VERSION, SYNC_NAME, operation_record
 from tests.plan.artifact_fixtures import write_artifact as write_fixture_artifact
@@ -333,13 +335,17 @@ class RecordingClient(InfrahubClientSync):
     def execute_graphql(self, *args: Any, **kwargs: Any) -> dict[str, Any]:  # noqa: ANN401, ARG002
         """Record the rendered mutation and answer as a successful write would.
 
-        The import account query that starts an apply is answered with the import account, and
-        the version query of a plan with the pinned Infrahub version.
+        The two queries that start an apply are answered with the import account and with the
+        relationship form of Infrahub 1.12, and the version query of a plan with the pinned
+        Infrahub version.
         """
         query = kwargs["query"]
         if query == IMPORT_ACCOUNT_QUERY:
             self.events.append(("account_profile", None))
             return {"AccountProfile": {"id": IMPORT_ACCOUNT_ID, "name": {"value": "import-account"}}}
+        if query == RELATIONSHIP_INPUT_QUERY:
+            self.events.append(("relationship_input", None))
+            return relationship_input_answer("1.12")
         if "InfrahubInfo" in query:
             # The server version a plan reads after resolving its lineage.
             self.events.append(("version", None))
@@ -494,6 +500,7 @@ def resolved_lineage(
         source=ResolvedLineageNode(kind="CoreAccount", name="source-account", id=source),
         owner=None if owner is None else ResolvedLineageNode(kind="CoreAccountGroup", name="owners", id=owner),
         protect=protect,
+        relationship_objects=False,
     )
 
 
@@ -2314,70 +2321,31 @@ def test_an_update_sends_no_owner_on_attributes() -> None:
     assert issued_reads(client) == [], "An update with no relationship reference adds no edge, so it reads nothing."
 
 
-def test_an_update_sends_the_owner_only_on_the_cardinality_many_edges_it_adds() -> None:
-    """An edge to a peer the node already has is written without the owner key."""
-    client = RecordingClient()
-    client.existing_peers[TEAM_KIND, "members"] = ["tag-id-2"]
-    operation = team_operation(["tag-b", "tag-c"]).model_copy(
-        update={"payload": {"name": "team-a", "description": "core"}}
-    )
-
-    _applied_with_owner(operation, client)
-
-    # The current peers were read for the owner, so `members` is written as a delta: the
-    # upsert leaves it out, the edge the node keeps is not sent, and the added edge has the owner.
-    assert client.mutation_names == [f"{TEAM_KIND}Update", "RelationshipAdd"]
-    upsert, added = client.mutations[0][1], client.mutations[1][1]
-    assert rendered_relationship_ids(upsert, "members") is None, upsert
-    assert _owner_count(upsert) == (0, 0), upsert
-    assert rendered_relationship_ids(added, "members") == ["tag-id-3"], added
-    assert f'_relation__owner: "{OWNER_ID}"' in _edge_block(added, "tag-id-3"), added
-    reads = issued_reads(client)
-    assert len(reads) == 1, "One read of the node's current peers for the update."
-    assert reads[0]["id"] == DEFAULT_DESTINATION_ID
-    assert reads[0]["only"] == ["members"], "The read selects the written relationship and no attribute value."
-
-
 @pytest.mark.parametrize(
-    ("current_site", "planned_site", "owner_on_edge"),
+    "operation",
     [
-        pytest.param("site-id-1", "site-a", False, id="same-peer"),
-        pytest.param("site-id-1", "site-b", True, id="other-peer"),
-        pytest.param(None, "site-a", True, id="no-current-peer"),
+        pytest.param(team_operation(["tag-b", "tag-c"]), id="many-edges"),
+        pytest.param(
+            server_operation("server-a", site_name="site-b").model_copy(
+                update={"action": "update", "destination_id": DEFAULT_DESTINATION_ID}
+            ),
+            id="one-edge",
+        ),
     ],
 )
-def test_an_update_sends_the_owner_on_a_cardinality_one_edge_only_when_the_peer_changes(
-    current_site: str | None, planned_site: str, *, owner_on_edge: bool
-) -> None:
-    """A cardinality-one edge is added when the planned peer differs from the current one."""
+def test_an_update_sends_no_owner_on_the_edges_it_adds(operation: PlannedOperation) -> None:
+    """Infrahub keeps the owners each relationship has, so the update needs no read of the current peers."""
     client = RecordingClient()
-    if current_site is not None:
-        client.existing_peers[SERVER_KIND, "site"] = [current_site]
-    operation = server_operation("server-a", site_name=planned_site).model_copy(
-        update={"action": "update", "destination_id": DEFAULT_DESTINATION_ID}
-    )
+    client.existing_peers[TEAM_KIND, "members"] = ["tag-id-2"]
+    client.existing_peers[SERVER_KIND, "site"] = ["site-id-1"]
 
     _applied_with_owner(operation, client)
 
+    assert client.mutation_names == [f"{operation.kind}Update"]
     rendered = client.mutations[0][1]
-    assert _owner_count(rendered) == (0, 1 if owner_on_edge else 0), rendered
-    reads = issued_reads(client)
-    assert len(reads) == 1
-    assert reads[0]["only"] == ["site"], "The read selects the written relationship and no attribute value."
-
-
-def test_an_update_with_no_named_owner_reads_no_current_peers() -> None:
-    """With no owner named there is nothing to decide, so apply makes no extra read."""
-    client = RecordingClient()
-    client.existing_peers[TEAM_KIND, "members"] = ["tag-id-2"]
-    adapter = make_adapter(client, source=IMPORT_ACCOUNT_ID)
-    peers = PeerResolver(adapter)
-    peers.remember(TAG_KIND, {"name": "tag-c"}, "tag-id-3")
-
-    adapter.apply_planned_operation(operation=team_operation(["tag-c"]), peers=peers)
-
+    assert _owner_count(rendered) == (0, 0), rendered
+    assert f'_relation__source: "{IMPORT_ACCOUNT_ID}"' in rendered, "The update still writes the source."
     assert issued_reads(client) == []
-    assert "_relation__owner" not in client.mutations[0][1]
 
 
 class NamedOwnerClient(RecordingClient):

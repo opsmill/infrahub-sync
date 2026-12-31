@@ -4,11 +4,16 @@
 scalar GenericScalar
 
 type Query {
-  InfrahubInfo: InfrahubInfo!
+  AccountProfile: Account
 }
 
-type InfrahubInfo {
-  version: String
+type Account {
+  id: String
+  name: TextAttribute
+}
+
+type TextAttribute {
+  value: String
 }
 
 type Mutation {
