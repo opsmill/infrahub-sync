@@ -27,7 +27,7 @@ Each adapter handles two responsibilities for its target system: **communication
 | Observium | Observium → Infrahub | Syncing device inventory and metadata from Observium into Infrahub |
 | Device42 | Device42 → Infrahub | Syncing IT asset and dependency data from Device42 into Infrahub |
 | Microsoft Graph | Microsoft Entra ID (through Microsoft Graph) → Infrahub | Syncing users, groups and group membership from Microsoft Entra ID into Infrahub |
-| ServiceNow | ServiceNow → Infrahub | Syncing locations, devices, interfaces, IP addresses and services from a ServiceNow CMDB into Infrahub |
+| ServiceNow | ServiceNow → Infrahub, Infrahub → ServiceNow | Syncing locations, devices, interfaces, IP addresses and services from a ServiceNow CMDB into Infrahub, or updating the CMDB from Infrahub |
 | Webex | Webex → Infrahub | Syncing Webex locations, workspaces and devices into Infrahub |
 | Generic REST API | external system → Infrahub | Any external system with a REST/JSON API and no dedicated adapter |
 

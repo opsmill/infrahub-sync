@@ -156,7 +156,8 @@ class Lab:
 
     def node(self, kind: str, **values: Any) -> DiffSyncModel:  # noqa: ANN401
         item = NODES[kind](**values)
-        item.local_id = item.local_id or f"id-{kind}-{item.get_unique_id()}"
+        values.setdefault("local_id", f"id-{kind}-{item.get_unique_id()}")
+        item = NODES[kind](**values)
         self.source.add(item)
         return item
 

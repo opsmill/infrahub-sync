@@ -25,6 +25,7 @@ from infrahub_sync.adapters.servicenow_client import (
     stored_text,
 )
 from infrahub_sync.adapters.servicenow_writer import (
+    CLASS_FIELD,
     CREATED,
     UPDATED,
     RecordWrite,
@@ -331,6 +332,8 @@ class ServicenowDestination:
                     )
                     continue
                 cells[plan.options.id_field] = infrahub_id(plan.kind, native_id)
+            if not cells.get(CLASS_FIELD, "-"):
+                del cells[CLASS_FIELD]  # a record always has a class, so no value means any class
             numeric = frozenset(
                 column.name
                 for column in plan.columns
